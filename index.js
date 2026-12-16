@@ -2,17 +2,19 @@
  * Host half of the scientific plotting plugin.
  *
  * 路由：
- *   GET  /api/sci-plot/env     探测本机可用的 Python 绘图环境（matplotlib/seaborn）
+ *   GET  /api/sci-plot/env     探测本机可用的 Python 绘图环境（matplotlib/seaborn）及自动安装进度
+ *   POST /api/sci-plot/setup   在后台自动补齐绘图环境（创建插件 venv 并安装依赖）
  *   POST /api/sci-plot/parse   解析上传的 CSV / Excel 文件（base64）为表格
  *   POST /api/sci-plot/render  把表格与图型交给 Python 绘图，返回 PNG / SVG / PDF 的 data URL
  */
 import { parseDataFile, PlotError, MAX_FILE_BYTES, MAX_ROWS, MAX_COLS } from './parse.js'
-import { envStatus, runRender } from './python.js'
+import { envStatus, runRender, startSetup } from './python.js'
 
 export const name = 'sci-plot'
 export const inject = ['connection']
 
 export const ENV_PATH = '/api/sci-plot/env'
+export const SETUP_PATH = '/api/sci-plot/setup'
 export const PARSE_PATH = '/api/sci-plot/parse'
 export const RENDER_PATH = '/api/sci-plot/render'
 
@@ -24,6 +26,7 @@ const MAX_Y_COLUMNS = 20
 export function apply(ctx) {
   const routes = [
     [ENV_PATH, ['GET'], 'buffered', (req) => handleEnv(req)],
+    [SETUP_PATH, ['POST'], 'buffered', (req) => handleSetup(req)],
     [PARSE_PATH, ['POST'], 'buffered', (req) => handleParse(req)],
     [RENDER_PATH, ['POST'], 'buffered', (req) => handleRender(req)],
   ]
@@ -46,6 +49,19 @@ async function handleEnv(request) {
     return jsonResponse(status)
   } catch (error) {
     return jsonResponse({ ok: false, error: 'env_check_failed', message: errorMessage(error) }, 500)
+  }
+}
+
+async function handleSetup(request) {
+  try {
+    const status = await envStatus({ force: true })
+    if (status.ready) {
+      return jsonResponse({ ok: true, alreadyReady: true, started: false, setup: status.setup || null })
+    }
+    const started = startSetup()
+    return jsonResponse({ ok: true, alreadyReady: false, started: started.started, setup: started.setup })
+  } catch (error) {
+    return jsonResponse({ ok: false, error: 'setup_failed', message: errorMessage(error) }, 500)
   }
 }
 

@@ -1,14 +1,21 @@
 /**
- * Python 绘图环境的发现与调用。
+ * Python 绘图环境的发现、自动补齐与调用。
  *
- * 发现顺序：环境变量 SCI_PLOT_PYTHON → $DSH_HOME/sci-plot/venv 虚拟环境 → py -3 → python → python3
- * （Windows 额外检查用户级 Python 安装目录）。每个候选都要实际 import numpy/pandas/matplotlib/seaborn 才算可用。
- * 每次绘图 spawn 一个短生命周期进程运行 plot_worker.py：JSON 从 stdin 进，一行 @@RESULT@@ JSON 从 stdout 出。
+ * 1) 可用环境探测顺序：
+ *    SCI_PLOT_PYTHON → 插件虚拟环境 <DSH_HOME>/sci-plot/venv → DSH 内置运行时 Python
+ *    （<DSH_HOME>/dsh-runtimes/* /dependencies/python）→ py -3 / 已知 Python 安装路径 → python / python3。
+ *    每个候选都必须实际可 import numpy/pandas/matplotlib/seaborn 才算可用。
+ * 2) 自动补齐（setupEnvironment）：
+ *    优先使用 DSH 内置运行时 Python（自带 numpy/pandas/pip，无需下载 Python 本体）作为基础解释器，
+ *    创建 --system-site-packages 的插件独立 venv，再用 pip 安装 requirements.txt（matplotlib / seaborn 等），
+ *    按 默认源 → 清华 TUNA → 阿里云 → 中科大 USTC 依次重试；没有可用 Python 时若本机有 uv，则用 uv 准备
+ *    Python 3.12 并创建 venv。
+ * 3) 渲染时每次 spawn 一个短生命周期进程运行 plot_worker.py：JSON 从 stdin 进，一行 @@RESULT@@ JSON 从 stdout 出。
  */
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +27,16 @@ export const REQUIRED_PACKAGES = ['numpy', 'pandas', 'matplotlib', 'seaborn']
 const RESULT_MARK = '@@RESULT@@ '
 const RENDER_TIMEOUT_MS = 120000
 const KEEP_OUTPUT_DIRS = 30
+const MIN_PYTHON = [3, 10]
+const UV_PYTHON_VERSION = '3.12'
+const REQUIREMENTS_FILE = join(pluginRoot, 'requirements.txt')
+
+const MIRROR_ATTEMPTS = [
+  { label: '默认源', index: null },
+  { label: '清华 TUNA', index: 'https://pypi.tuna.tsinghua.edu.cn/simple' },
+  { label: '阿里云', index: 'https://mirrors.aliyun.com/pypi/simple/' },
+  { label: '中科大 USTC', index: 'https://pypi.mirrors.ustc.edu.cn/simple' },
+]
 
 export function dshHome() {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
@@ -29,26 +46,75 @@ export function dataRoot() {
   return join(dshHome(), 'sci-plot')
 }
 
-function venvPython() {
-  return process.platform === 'win32'
-    ? join(dataRoot(), 'venv', 'Scripts', 'python.exe')
-    : join(dataRoot(), 'venv', 'bin', 'python')
+function venvDir() {
+  return join(dataRoot(), 'venv')
 }
 
-function pythonCandidates() {
-  const list = []
-  if (process.env.SCI_PLOT_PYTHON && process.env.SCI_PLOT_PYTHON.trim()) {
-    list.push({ cmd: process.env.SCI_PLOT_PYTHON.trim(), args: [], source: 'SCI_PLOT_PYTHON' })
+export function venvPython() {
+  return process.platform === 'win32'
+    ? join(venvDir(), 'Scripts', 'python.exe')
+    : join(venvDir(), 'bin', 'python')
+}
+
+/* ------------------------------------------------------------------ */
+/* Python 候选与探测                                                    */
+/* ------------------------------------------------------------------ */
+
+function dedupeCandidates(list) {
+  const seen = new Set()
+  const out = []
+  for (const c of list) {
+    if (!c || !c.cmd) continue
+    const key = process.platform === 'win32' ? c.cmd.toLowerCase() : c.cmd
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(c)
   }
-  list.push({ cmd: venvPython(), args: [], source: '插件虚拟环境' })
+  return out
+}
+
+/** DSH 随应用分发并安装到 ~/.dsh/dsh-runtimes 的 Python 运行时（python 3.12 + pip + numpy/pandas 等） */
+function runtimePythonCandidates() {
+  const roots = []
+  if (process.env.DSH_RUNTIMES_DIR) roots.push(process.env.DSH_RUNTIMES_DIR)
+  roots.push(join(dshHome(), 'dsh-runtimes'), join(homedir(), '.dsh', 'dsh-runtimes'))
+  const seenRoot = new Set()
+  const out = []
+  for (const root of roots) {
+    if (!root || seenRoot.has(root) || !existsSync(root)) continue
+    seenRoot.add(root)
+    let names = []
+    try { names = readdirSync(root) } catch { continue }
+    names.sort((a, b) => {
+      const pa = a === 'dsh-primary-runtime' ? 0 : 1
+      const pb = b === 'dsh-primary-runtime' ? 0 : 1
+      return pa - pb || a.localeCompare(b)
+    })
+    for (const name of names) {
+      const dep = join(root, name, 'dependencies', 'python')
+      const exes = process.platform === 'win32'
+        ? [join(dep, 'python.exe')]
+        : [join(dep, 'bin', 'python3'), join(dep, 'bin', 'python')]
+      for (const exe of exes) {
+        if (existsSync(exe)) out.push({ cmd: exe, args: [], source: 'DSH 内置运行时 Python（' + name + '）', runtime: true })
+      }
+    }
+  }
+  return out
+}
+
+function systemPythonCandidates() {
+  const list = []
   if (process.platform === 'win32') {
     list.push({ cmd: 'py', args: ['-3'], source: 'py -3' })
     const home = homedir()
     const known = [
       join(home, 'AppData', 'Local', 'Python', 'bin', 'python.exe'),
+      join(home, 'AppData', 'Local', 'Programs', 'Python', 'Python313', 'python.exe'),
       join(home, 'AppData', 'Local', 'Programs', 'Python', 'Python312', 'python.exe'),
       join(home, 'AppData', 'Local', 'Programs', 'Python', 'Python311', 'python.exe'),
       join(home, 'AppData', 'Local', 'Programs', 'Python', 'Python310', 'python.exe'),
+      'C:\\Python313\\python.exe',
       'C:\\Python312\\python.exe',
       'C:\\Python311\\python.exe',
     ]
@@ -59,6 +125,18 @@ function pythonCandidates() {
   list.push({ cmd: 'python', args: [], source: 'python' })
   list.push({ cmd: 'python3', args: [], source: 'python3' })
   return list
+}
+
+/** 可用于“直接绘图”的候选（要求已装齐四个包） */
+function pythonCandidates() {
+  const list = []
+  if (process.env.SCI_PLOT_PYTHON && process.env.SCI_PLOT_PYTHON.trim()) {
+    list.push({ cmd: process.env.SCI_PLOT_PYTHON.trim(), args: [], source: 'SCI_PLOT_PYTHON' })
+  }
+  list.push({ cmd: venvPython(), args: [], source: '插件虚拟环境（' + venvDir() + '）' })
+  list.push(...runtimePythonCandidates())
+  list.push(...systemPythonCandidates())
+  return dedupeCandidates(list)
 }
 
 function cleanEnv(extra = {}) {
@@ -106,30 +184,22 @@ async function probeCandidate(candidate) {
 }
 
 let resolved = null
+let lastProbeAttempts = []
 
 export function venvSetupHint() {
   const home = dshHome()
-  if (process.platform === 'win32') {
-    const venvDir = join(home, 'sci-plot', 'venv')
-    const py = join(venvDir, 'Scripts', 'python.exe')
-    return [
-      '未找到可用的 Python 绘图环境（需要 numpy、pandas、matplotlib、seaborn）。',
-      '在命令行执行以下两条命令可为插件创建独立环境：',
-      `  uv venv "${venvDir}" --python 3.12`,
-      `  uv pip install --python "${py}" numpy pandas matplotlib seaborn`,
-      '（没有 uv 时可用：python -m venv "' + venvDir + '" 后再用该环境的 pip 安装上面四个包）',
-      '也可以设置环境变量 SCI_PLOT_PYTHON 指向已装好这些包的 python.exe。',
-    ].join('\n')
-  }
-  const venvDir = join(home, 'sci-plot', 'venv')
-  const py = join(venvDir, 'bin', 'python')
-  return [
+  const vDir = join(home, 'sci-plot', 'venv')
+  const py = process.platform === 'win32' ? join(vDir, 'Scripts', 'python.exe') : join(vDir, 'bin', 'python')
+  const lines = [
     '未找到可用的 Python 绘图环境（需要 numpy、pandas、matplotlib、seaborn）。',
-    '在命令行执行以下两条命令可为插件创建独立环境：',
-    `  uv venv "${venvDir}" --python 3.12`,
-    `  uv pip install --python "${py}" numpy pandas matplotlib seaborn`,
+    '打开「科研绘图」面板会自动准备环境：优先用 DSH 内置 Python 创建独立虚拟环境并安装依赖，不会改动系统 Python。',
+    '如果自动安装失败，也可以手动执行：',
+    `  uv venv "${vDir}" --python 3.12`,
+    `  uv pip install --python "${py}" -r requirements.txt`,
+    '（没有 uv 时可用：python -m venv "' + vDir + '" 后再用该环境的 pip 安装）',
     '也可以设置环境变量 SCI_PLOT_PYTHON 指向已装好这些包的 python。',
-  ].join('\n')
+  ]
+  return lines.join('\n')
 }
 
 export async function resolvePython({ force = false } = {}) {
@@ -149,16 +219,305 @@ export async function resolvePython({ force = false } = {}) {
         source: candidate.source,
         version: probed.version,
         executable: probed.executable,
+        runtime: Boolean(candidate.runtime),
       }
+      lastProbeAttempts = attempts
       return { ok: true, ...resolved }
     }
     attempts.push({ source: candidate.source, detail: '缺少 ' + probed.missing.join(', '), version: probed.version })
   }
+  lastProbeAttempts = attempts
   return { ok: false, attempts, hint: venvSetupHint() }
 }
 
+/* ------------------------------------------------------------------ */
+/* 环境自动补齐                                                         */
+/* ------------------------------------------------------------------ */
+
+const BASE_PROBE_CODE = [
+  'import json,sys,importlib.util as u',
+  'v=sys.version_info',
+  "print('@@'+json.dumps({'version':sys.version.split()[0],'ok':[v[0],v[1]]>=" + JSON.stringify(MIN_PYTHON) + ",'venv':u.find_spec('venv') is not None,'ensurepip':u.find_spec('ensurepip') is not None,'pip':u.find_spec('pip') is not None,'executable':sys.executable}))",
+].join(';')
+
+function baseCandidates() {
+  const list = []
+  if (process.env.SCI_PLOT_PYTHON && process.env.SCI_PLOT_PYTHON.trim()) {
+    list.push({ cmd: process.env.SCI_PLOT_PYTHON.trim(), args: [], source: 'SCI_PLOT_PYTHON' })
+  }
+  list.push(...runtimePythonCandidates())
+  list.push(...systemPythonCandidates())
+  return dedupeCandidates(list)
+}
+
+async function probeBase(candidate) {
+  try {
+    const { stdout } = await execFileAsync(candidate.cmd, [...candidate.args, '-c', BASE_PROBE_CODE], {
+      timeout: 15000,
+      windowsHide: true,
+      env: cleanEnv(),
+      maxBuffer: 1024 * 1024,
+    })
+    const line = String(stdout || '').split(/\r?\n/).find((l) => l.startsWith('@@'))
+    if (!line) return { ok: false, reason: '无探测输出' }
+    const info = JSON.parse(line.slice(2))
+    if (!info.ok) return { ok: false, reason: 'Python 版本过低（' + info.version + '，需要 3.10+）' }
+    if (!info.venv) return { ok: false, reason: '缺少 venv 模块' }
+    return { ok: true, version: info.version, executable: info.executable || candidate.cmd, hasPip: Boolean(info.pip) || Boolean(info.ensurepip) }
+  } catch (error) {
+    return { ok: false, reason: error && error.code ? String(error.code) : '无法启动' }
+  }
+}
+
+async function findBaseInterpreter() {
+  const tried = []
+  for (const candidate of baseCandidates()) {
+    const probed = await probeBase(candidate)
+    if (probed.ok) return { base: { ...candidate, ...probed }, tried }
+    tried.push({ source: candidate.source, detail: probed.reason })
+  }
+  return { base: null, tried }
+}
+
+function uvCandidates() {
+  const list = []
+  const exe = process.platform === 'win32' ? 'uv.exe' : 'uv'
+  if (process.env.SCI_PLOT_UV) list.push(process.env.SCI_PLOT_UV)
+  if (process.env.UV) list.push(process.env.UV)
+  const home = homedir()
+  const known = [
+    join(home, '.local', 'bin', exe),
+    join(home, '.cargo', 'bin', exe),
+    ...(process.platform === 'win32'
+      ? [join(home, 'AppData', 'Local', 'Programs', 'uv', exe), join(home, 'scoop', 'shims', exe)]
+      : ['/opt/homebrew/bin/uv', '/usr/local/bin/uv']),
+  ]
+  for (const p of known) {
+    if (existsSync(p)) list.push(p)
+  }
+  list.push('uv')
+  return dedupeCandidates(list.map((cmd) => ({ cmd, args: [] })))
+}
+
+async function findUv() {
+  for (const candidate of uvCandidates()) {
+    const r = await runCmd(candidate.cmd, ['--version'], { timeoutMs: 10000 })
+    if (r.ok) return { cmd: candidate.cmd, version: r.stdout.trim() || r.stderr.trim() }
+  }
+  return null
+}
+
+function runCmd(cmd, args, { env = cleanEnv(), timeoutMs = 120000, maxBuffer = 4 * 1024 * 1024 } = {}) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true, env, maxBuffer }, (error, stdout, stderr) => {
+      let code = 0
+      if (error) {
+        if (typeof error.code === 'number') code = error.code
+        else if (typeof error.code === 'string') code = error.code
+        else code = 1
+      }
+      resolve({
+        ok: !error,
+        code,
+        stdout: String(stdout || ''),
+        stderr: String(stderr || ''),
+        error: error ? (error.killed ? '执行超时' : String(error.message || error)) : '',
+      })
+    })
+  })
+}
+
+function tailText(text, max = 600) {
+  const s = String(text || '').trim()
+  return s.length > max ? s.slice(-max) : s
+}
+
+const setup = {
+  state: 'idle', // idle | installing | done | failed
+  stage: '',
+  message: '',
+  error: '',
+  attempts: [],
+  logTail: '',
+  python: '',
+  startedAt: 0,
+  finishedAt: 0,
+}
+let setupPromise = null
+
+export function getSetupState() {
+  return { ...setup, attempts: setup.attempts.slice() }
+}
+
+function setSetup(patch) {
+  Object.assign(setup, patch)
+}
+
+function pipEnv() {
+  return cleanEnv({
+    PIP_CACHE_DIR: join(dataRoot(), 'cache', 'pip'),
+    PIP_DISABLE_PIP_VERSION_CHECK: '1',
+    PIP_NO_INPUT: '1',
+    PIP_REQUIRE_VIRTUALENV: '0',
+    UV_CACHE_DIR: join(dataRoot(), 'cache', 'uv'),
+    UV_PYTHON_INSTALL_DIR: join(dataRoot(), 'python'),
+    TMPDIR: join(dataRoot(), 'tmp'),
+    TMP: join(dataRoot(), 'tmp'),
+    TEMP: join(dataRoot(), 'tmp'),
+  })
+}
+
+async function ensureVenv(base, uv) {
+  const vDir = venvDir()
+  const vPy = venvPython()
+  const existingOk = existsSync(vPy) && (await runCmd(vPy, ['-c', 'import sys'], { timeoutMs: 15000 })).ok
+  if (existingOk) return
+  await rm(vDir, { recursive: true, force: true })
+  const env = pipEnv()
+  if (base) {
+    setSetup({ stage: 'venv', message: '正在创建插件独立虚拟环境（基于 ' + base.source + '）…' })
+    const args = ['-m', 'venv']
+    // DSH 运行时自带 numpy/pandas/pillow 等，复用它们可显著减少下载量
+    if (base.runtime) args.push('--system-site-packages')
+    args.push(vDir)
+    const r = await runCmd(base.cmd, [...base.args, ...args], { env, timeoutMs: 180000 })
+    if (!r.ok) {
+      throw new Error('创建虚拟环境失败：' + tailText((r.stderr || r.stdout || r.error), 400))
+    }
+  } else {
+    setSetup({ stage: 'python', message: '未找到可用的 Python，正在用 uv 准备 Python ' + UV_PYTHON_VERSION + '…' })
+    const r1 = await runCmd(uv.cmd, ['python', 'install', UV_PYTHON_VERSION], { env, timeoutMs: 300000 })
+    if (!r1.ok) {
+      throw new Error('uv 安装 Python 失败：' + tailText((r1.stderr || r1.stdout || r1.error), 400))
+    }
+    setSetup({ stage: 'venv', message: '正在创建插件独立虚拟环境（基于 uv）…' })
+    const r2 = await runCmd(uv.cmd, ['venv', vDir, '--python', UV_PYTHON_VERSION], { env, timeoutMs: 180000 })
+    if (!r2.ok) {
+      throw new Error('uv 创建虚拟环境失败：' + tailText((r2.stderr || r2.stdout || r2.error), 400))
+    }
+  }
+  if (!existsSync(vPy)) {
+    throw new Error('虚拟环境创建后未找到 Python 解释器：' + vPy)
+  }
+}
+
+/** 安装 requirements.txt；按 默认源 → TUNA → 阿里云 → USTC 依次重试 */
+async function installRequirements({ base, uv, vPy }) {
+  const env = pipEnv()
+  const attempts = []
+  setSetup({ attempts: [] })
+  let lastErr = ''
+  for (const attempt of MIRROR_ATTEMPTS) {
+    setSetup({ stage: 'install', message: '正在安装绘图依赖（' + attempt.label + '）…' })
+    let cmd
+    let args
+    if (!base && uv) {
+      cmd = uv.cmd
+      args = ['pip', 'install', '--python', vPy, '-r', REQUIREMENTS_FILE]
+      if (attempt.index) args.push('--index-url', attempt.index)
+    } else {
+      cmd = vPy
+      args = ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--prefer-binary', '--retries', '1', '--timeout', '25', '-r', REQUIREMENTS_FILE]
+      if (attempt.index) args.push('--index-url', attempt.index)
+    }
+    const r = await runCmd(cmd, args, { env, timeoutMs: 480000 })
+    const log = tailText((r.stdout || '') + '\n' + (r.stderr || '') + '\n' + (r.error || ''))
+    const item = {
+      source: attempt.label,
+      index: attempt.index || '',
+      ok: r.ok,
+      code: r.code,
+      detail: r.ok ? '' : tailText((r.stderr || r.stdout || r.error), 300),
+    }
+    attempts.push(item)
+    lastErr = log
+    setSetup({ attempts: attempts.slice(), logTail: log })
+    if (r.ok) return
+  }
+  const error = new Error('安装绘图依赖失败（已尝试默认源、清华 TUNA、阿里云、中科大 USTC 镜像）：' + tailText(lastErr, 400))
+  error.logTail = tailText(lastErr, 1200)
+  throw error
+}
+
+async function doSetup() {
+  setSetup({
+    state: 'installing', stage: 'detect', message: '正在查找可用的 Python 基础环境…',
+    error: '', attempts: [], logTail: '', python: '', startedAt: Date.now(), finishedAt: 0,
+  })
+  await mkdir(join(dataRoot(), 'cache', 'pip'), { recursive: true })
+  await mkdir(join(dataRoot(), 'tmp'), { recursive: true })
+
+  const { base, tried } = await findBaseInterpreter()
+  let uv = null
+  if (!base) {
+    uv = await findUv()
+    if (!uv) {
+      const triedText = tried.length
+        ? '\n已尝试的解释器：' + tried.map((t) => t.source + '（' + t.detail + '）').join('；')
+        : ''
+      throw new Error('未找到可用于创建虚拟环境的 Python 3.10+，也未找到 uv。请安装 DSH 桌面端、系统 Python 或 uv 后重试。' + triedText)
+    }
+  }
+
+  await ensureVenv(base, uv)
+  const vPy = venvPython()
+
+  // 已经有可用环境（例如用户预装好）时直接校验通过
+  const pre = await probeCandidate({ cmd: vPy, args: [] })
+  if (!(pre.ok && pre.missing.length === 0)) {
+    await installRequirements({ base, uv, vPy })
+  }
+
+  setSetup({ stage: 'verify', message: '正在校验绘图环境…' })
+  const result = await resolvePython({ force: true })
+  if (!result.ok) {
+    const detail = (result.attempts || []).map((a) => a.source + '：' + a.detail).join('；')
+    throw new Error('依赖安装完成但仍无法导入所需包：' + detail)
+  }
+  setSetup({
+    state: 'done', stage: 'done', message: '绘图环境已就绪', error: '',
+    python: result.executable, finishedAt: Date.now(),
+  })
+}
+
+/** 启动后台补齐任务（同一时间只跑一个）。返回 { started, setup } */
+export function startSetup() {
+  if (setupPromise) return { started: false, setup: getSetupState() }
+  setupPromise = doSetup()
+    .catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      setSetup({
+        state: 'failed',
+        message: '',
+        error: message,
+        logTail: error && error.logTail ? error.logTail : setup.logTail,
+        finishedAt: Date.now(),
+      })
+    })
+    .finally(() => { setupPromise = null })
+  return { started: true, setup: getSetupState() }
+}
+
+/** 等待当前补齐任务结束（测试/内部用） */
+export async function waitForSetup() {
+  if (setupPromise) { try { await setupPromise } catch { /* ignore */ } }
+  return getSetupState()
+}
+
 export async function envStatus({ force = false } = {}) {
+  // 安装进行中：快速返回进度，避免每次轮询都 spawn 探测进程
+  if (!force && setup.state === 'installing') {
+    return {
+      ok: true,
+      ready: false,
+      packages: REQUIRED_PACKAGES,
+      attempts: lastProbeAttempts,
+      hint: venvSetupHint(),
+      setup: getSetupState(),
+    }
+  }
   const result = await resolvePython({ force })
+  const setupInfo = getSetupState()
   if (result.ok) {
     return {
       ok: true,
@@ -167,6 +526,7 @@ export async function envStatus({ force = false } = {}) {
       python: result.executable,
       version: result.version,
       packages: REQUIRED_PACKAGES,
+      setup: setupInfo,
     }
   }
   return {
@@ -175,8 +535,13 @@ export async function envStatus({ force = false } = {}) {
     packages: REQUIRED_PACKAGES,
     attempts: result.attempts,
     hint: result.hint,
+    setup: setupInfo,
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* 绘图调用                                                             */
+/* ------------------------------------------------------------------ */
 
 function newRunId() {
   const d = new Date()
@@ -272,7 +637,7 @@ function fileToDataUrl(path, mime) {
 export async function runRender(payload) {
   const py = await resolvePython()
   if (!py.ok) {
-    return { ok: false, errorCode: 'no_python_env', message: py.hint }
+    return { ok: false, errorCode: 'no_python_env', message: py.hint + '\n\n提示：打开「科研绘图」面板会自动安装绘图环境，或在面板中点击「安装绘图环境」。' }
   }
   const outRoot = join(dataRoot(), 'output')
   const id = newRunId()

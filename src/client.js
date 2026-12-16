@@ -6,6 +6,7 @@ const h = React.createElement;
 const PANEL_ID = 'sci-plot';
 const NS = 'sciPlot';
 const ENV_ROUTE = 'api/sci-plot/env';
+const SETUP_ROUTE = 'api/sci-plot/setup';
 const PARSE_ROUTE = 'api/sci-plot/parse';
 const RENDER_ROUTE = 'api/sci-plot/render';
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
@@ -73,9 +74,14 @@ const zh = {
   errFileTooLarge: '文件超过 32 MB 上限。',
   errUnsupported: '仅支持 CSV / TSV / TXT 与 Excel（.xlsx .xls .xlsm）文件。',
   envChecking: '正在检查 Python 绘图环境…',
-  envMissing: '未检测到可用的 Python 绘图环境（需要 matplotlib 与 seaborn）',
+  envMissing: '未检测到可用的绘图环境，正在/需要自动准备',
+  envInstalling: '正在自动准备 Python 绘图环境…',
+  envInstallBtn: '一键安装绘图环境',
+  envRetry: '重试安装',
+  envFailed: '绘图环境自动安装失败',
   envRefresh: '重新检测',
-  envHintLine1: '在命令行执行以下命令为插件创建独立环境（只需一次）：',
+  envHintLine1: '插件会优先使用 DSH 内置 Python，在插件目录创建独立虚拟环境并安装 matplotlib / seaborn（首次约需联网下载几十 MB，不改动系统 Python）。安装失败时也可在命令行手动执行：',
+  envInstallNote: '安装期间请保持网络畅通；完成后即可直接生成图形。',
   dismiss: '关闭',
   chartLine: '折线图',
   chartScatter: '散点图',
@@ -140,9 +146,14 @@ const en = {
   errFileTooLarge: 'The file exceeds the 32 MB limit.',
   errUnsupported: 'Only CSV / TSV / TXT and Excel (.xlsx .xls .xlsm) files are supported.',
   envChecking: 'Checking Python plotting environment…',
-  envMissing: 'No usable Python plotting environment found (needs matplotlib and seaborn)',
+  envMissing: 'No usable plotting environment found',
+  envInstalling: 'Preparing Python plotting environment automatically…',
+  envInstallBtn: 'Install plotting environment',
+  envRetry: 'Retry install',
+  envFailed: 'Automatic environment setup failed',
   envRefresh: 'Check again',
-  envHintLine1: 'Run the following commands once to create a dedicated environment for this plugin:',
+  envHintLine1: 'The plugin creates a dedicated virtual environment inside its own folder, preferring the Python runtime bundled with DSH, and installs matplotlib / seaborn (a few tens of MB on first run; system Python is never touched). If automatic setup fails, you can also run manually:',
+  envInstallNote: 'Keep the network connected during installation; rendering works right after it finishes.',
   dismiss: 'Dismiss',
   chartLine: 'Line',
   chartScatter: 'Scatter',
@@ -192,6 +203,8 @@ export const PANEL_CSS = [
   '.sp-error-text{flex:1;min-width:0;word-break:break-word}',
   '.sp-warnbox{padding:10px 12px;border-radius:10px;border:1px solid rgba(212,140,0,.5);background:rgba(230,159,0,.10);font-size:13px;line-height:1.6;display:flex;flex-direction:column;gap:6px}',
   '.sp-warnbox-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600}',
+  '.sp-warnbox-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+  '.sp-setup-list{margin:0;padding-left:18px;font-size:12px;line-height:1.6}',
   '.sp-pre{margin:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-all;color:var(--dsw-alias-label-secondary)}',
   '.sp-x{border:none;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px;opacity:.75}',
   '.sp-x:hover{opacity:1;background:var(--dsw-alias-interactive-bg-hover)}',
@@ -433,6 +446,7 @@ function SciPlotPage({ t }) {
     });
   }, [data, types, mappingTouched]);
 
+  const autoSetupRef = useRef(false);
   const checkEnv = useCallback(async (refresh) => {
     setEnvChecking(true);
     try {
@@ -444,6 +458,38 @@ function SciPlotPage({ t }) {
   }, []);
 
   useEffect(() => { checkEnv(false); }, [checkEnv]);
+
+  const startSetup = useCallback(async () => {
+    setEnvChecking(true);
+    try {
+      const res = await fetch(SETUP_ROUTE, { method: 'POST', credentials: 'include', cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (json && json.ok && json.setup) {
+        setEnv((prev) => ({ ...(prev || {}), ready: false, setup: json.setup }));
+      }
+      await checkEnv(false);
+    } catch {
+      await checkEnv(false);
+    } finally { setEnvChecking(false); }
+  }, [checkEnv]);
+
+  // 环境缺失时自动准备一次（失败后需用户点击重试）
+  useEffect(() => {
+    if (!env || env.ready !== false) return;
+    const state = env.setup && env.setup.state;
+    if (state === 'installing' || state === 'failed' || state === 'done') return;
+    if (autoSetupRef.current) return;
+    autoSetupRef.current = true;
+    startSetup();
+  }, [env, startSetup]);
+
+  // 安装进行中轮询进度
+  const envSetupState = env && env.setup ? env.setup.state : '';
+  useEffect(() => {
+    if (envSetupState !== 'installing') return undefined;
+    const timer = setInterval(() => { checkEnv(false); }, 1500);
+    return () => clearInterval(timer);
+  }, [envSetupState, checkEnv]);
 
   const onPickFile = () => { if (fileRef.current) fileRef.current.click(); };
 
@@ -661,6 +707,9 @@ function SciPlotPage({ t }) {
   }
 
   const showEnvWarn = env && env.ready === false;
+  const envSetup = env && env.setup ? env.setup : null;
+  const envInstalling = Boolean(envSetup && envSetup.state === 'installing');
+  const envFailed = Boolean(envSetup && envSetup.state === 'failed');
 
   return h('div', { className: 'sp-root' },
     h('div', { className: 'sp-toolbar' },
@@ -677,11 +726,22 @@ function SciPlotPage({ t }) {
     h('div', { className: 'sp-scroll' },
       showEnvWarn ? h('div', { className: 'sp-warnbox', role: 'status' },
         h('div', { className: 'sp-warnbox-head' },
-          h('span', null, t('envMissing')),
-          h('button', { className: 'sp-btn', onClick: () => checkEnv(true), disabled: envChecking }, t('envRefresh')),
+          h('span', null, envInstalling ? t('envInstalling') : (envFailed ? t('envFailed') : t('envMissing'))),
+          h('div', { className: 'sp-warnbox-actions' },
+            envInstalling ? h('span', { className: 'sp-spinner', 'aria-hidden': true }) : null,
+            !envInstalling ? h('button', { className: 'sp-btn sp-btn-primary', onClick: startSetup, disabled: envChecking }, envFailed ? t('envRetry') : t('envInstallBtn')) : null,
+            h('button', { className: 'sp-btn', onClick: () => checkEnv(true), disabled: envChecking || envInstalling }, t('envRefresh')),
+          ),
         ),
-        h('div', { className: 'sp-muted' }, t('envHintLine1')),
-        h('pre', { className: 'sp-pre' }, env.hint || ''),
+        envInstalling ? h('div', { className: 'sp-muted' }, envSetup.message || t('envInstallNote')) : null,
+        envFailed && envSetup.error ? h('div', { className: 'sp-error-text' }, envSetup.error) : null,
+        envFailed && envSetup.attempts && envSetup.attempts.length ? h('ul', { className: 'sp-setup-list' },
+          envSetup.attempts.map((a, i) => h('li', { key: i }, a.source + (a.ok ? '：成功' : '：失败' + (a.detail ? '（' + a.detail + '）' : '')))),
+        ) : null,
+        envInstalling ? h('div', { className: 'sp-muted' }, t('envInstallNote')) : h(React.Fragment, null,
+          h('div', { className: 'sp-muted' }, t('envHintLine1')),
+          h('pre', { className: 'sp-pre' }, env.hint || ''),
+        ),
       ) : null,
       error ? h('div', { className: 'sp-error', role: 'alert' },
         h('span', { className: 'sp-error-text' }, error),

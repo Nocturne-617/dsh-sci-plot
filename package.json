@@ -25,6 +25,7 @@
     "parse.js",
     "python.js",
     "plot_worker.py",
+    "requirements.txt",
     "vendor",
     "client.js",
     "cordis.patch.yml",

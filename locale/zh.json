@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "科研绘图",
-    "description": "科研绘图侧边栏面板：导入 CSV / Excel 数据或新建空表格，选择常见图型，由本机 matplotlib / seaborn 生成论文级插图并导出 PNG、SVG、PDF。"
+    "description": "科研绘图侧边栏面板：导入 CSV / Excel 数据或新建空表格，选择常见图型，由本机 matplotlib / seaborn 生成论文级插图并导出 PNG、SVG、PDF；首次使用自动准备 Python 绘图环境。"
   },
   "panel": "科研绘图"
 }

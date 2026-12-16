@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 侧边栏增加「科研绘图」主面板：导入研究数据、选择常见图型，由本机 **matplotlib / seaborn** 生成高质量科研插图，并可导出 PNG（300 dpi）/ SVG / PDF。
 
-> 当前状态：**核心流程已实现**（导入/录入数据 → 选择图形 → 生成与导出）。本阶段只做这一条管线，暂不提供出图设置等其他功能。
+> 当前状态：**核心流程已实现**（导入/录入数据 → 选择图形 → 生成与导出），并支持在新电脑上**自动补齐 Python 绘图环境**（无需手动装 Python/pip 包）。本阶段只做这一条管线，暂不提供出图设置等其他功能。
 
 包版本：`0.1.0`（版本号仅在上传 GitHub 时统一变更）  
 包名：`@local/dsh-sci-plot`
@@ -18,6 +18,7 @@
 - **图型（8 种）**：折线图、散点图、柱状图、面积图、箱线图、小提琴图、直方图、相关性热力图。
 - **数据映射**：随数据自动给出默认映射（可手动改）；只取数值列作绘图数据，文本列可用于横轴/分组。
 - **出图与导出**：每次出图返回 PNG / SVG / PDF 三种格式，面板内预览 PNG，并提供三个下载按钮。
+- **环境自动补齐**：插件安装到新电脑后首次打开面板时，自动使用 DSH 内置 Python 运行时在 `~/.dsh/sci-plot/venv` 创建插件独立虚拟环境并安装 `requirements.txt`（matplotlib / seaborn 等），界面显示进度，完成后即可直接出图；不会修改系统 Python，也无需用户手动执行命令。
 
 ## 图型与数据映射
 
@@ -38,30 +39,47 @@
 
 ## Python 绘图环境
 
-绘图由宿主进程调用本机 Python（`plot_worker.py`）完成，需要以下包：`numpy`、`pandas`、`matplotlib`、`seaborn`。
+绘图由宿主进程调用 Python（`plot_worker.py`）完成，需要 `numpy`、`pandas`、`matplotlib`、`seaborn`（版本范围见仓库根目录 `requirements.txt`）。
 
-Python 探测顺序：
+### 探测顺序
 
-1. 环境变量 `SCI_PLOT_PYTHON`（指向已装好上述包的 python 可执行文件）；
+每次出图按以下顺序寻找**已可用**的解释器（每个候选都会实际检查四个包是否都能 import）：
+
+1. 环境变量 `SCI_PLOT_PYTHON` 指向的 python；
 2. 插件独立虚拟环境 `%DSH_HOME%/sci-plot/venv`（默认 `~/.dsh/sci-plot/venv`）；
-3. `py -3`（Windows）、已知用户级 Python 安装路径；
-4. `python`、`python3`。
+3. **DSH 内置运行时 Python**：`%DSH_HOME%/dsh-runtimes/*/dependencies/python`（也可用 `DSH_RUNTIMES_DIR` 指定根目录）。DSH 桌面端自带 Python 3.12 + pip + numpy/pandas，但通常没有 matplotlib/seaborn；
+4. `py -3`、已知用户级 Python 安装路径（Windows）；
+5. 系统 `python`、`python3`。
 
-每个候选都会实际执行一次 `import` 探测，全部四个包都可用才会被采用；探测结果在进程内缓存，界面「重新检测」会强制刷新。
+探测结果在进程内缓存，界面「重新检测」会强制刷新。
 
-创建独立环境（推荐使用 uv；Windows 示例，Linux/macOS 把路径换成 `bin/python`）：
+### 新电脑自动补齐（默认行为）
+
+当以上候选都不可用时，打开面板会自动调用 `POST /api/sci-plot/setup` 在后台补齐环境，界面提示条显示当前步骤并每 1.5 秒刷新进度：
+
+1. **选择基础 Python**：优先 `SCI_PLOT_PYTHON`，其次 DSH 内置运行时 Python，再其次系统 Python 3.10+（要求带 `venv`）。若都没有，则在本机查找 `uv`（`PATH`、`~/.local/bin`、`~/.cargo/bin` 等，或环境变量 `SCI_PLOT_UV`），用 `uv python install 3.12` 下载独立 Python 后继续。
+2. **创建插件独立 venv**：`<DSH_HOME>/sci-plot/venv`。基础解释器是 DSH 内置运行时时使用 `--system-site-packages`，直接复用其自带的 numpy/pandas/pillow 等，只需下载 matplotlib、seaborn 及少量依赖；基础解释器是系统 Python 时安装 `requirements.txt` 里的全部四个包。
+3. **安装依赖**：`<venv python> -m pip install -r requirements.txt`（或 `uv pip install --python <venv python> -r requirements.txt`），按 **默认源（含 `PIP_INDEX_URL`）→ 清华 TUNA → 阿里云 → 中科大 USTC** 自动重试，单个源失败会记录到失败面板的尝试列表中。
+4. **校验**：重新探测并实际 import 四个包，通过后状态变为就绪。同一时间只运行一个安装任务；失败后不会自动循环重试，面板显示错误、镜像尝试记录与「重试安装」按钮。
+
+环境变量：
+
+- `SCI_PLOT_PYTHON`：优先使用的解释器（可用环境直接使用；作为基础解释器时用于创建 venv）；
+- `SCI_PLOT_UV`：指定 `uv` 可执行文件路径；
+- `DSH_RUNTIMES_DIR`：指定 DSH 运行时根目录（默认扫描 `$DSH_HOME/dsh-runtimes` 与 `~/.dsh/dsh-runtimes`）；
+- `DSH_HOME`：覆盖默认 `~/.dsh`。venv、pip/uv 缓存与临时目录、绘图产物都在 `%DSH_HOME%/sci-plot/` 下（输出目录 `output/<runId>/figure.{png,svg,pdf}` 仅保留最近 30 个）；
+- `PIP_INDEX_URL` 等 pip 常规环境变量照常生效；pip 缓存固定在 `%DSH_HOME%/sci-plot/cache/pip`，不写宿主 pip 缓存。
+
+### 手动兜底
+
+自动安装失败时，面板会给出可复制的命令，也可以手动执行（Windows 示例，Linux/macOS 把路径换成 `bin/python`）：
 
 ```powershell
 uv venv "%USERPROFILE%\.dsh\sci-plot\venv" --python 3.12
-uv pip install --python "%USERPROFILE%\.dsh\sci-plot\venv\Scripts\python.exe" numpy pandas matplotlib seaborn
+uv pip install --python "%USERPROFILE%\.dsh\sci-plot\venv\Scripts\python.exe" -r requirements.txt
 ```
 
-没有 uv 时可用 `python -m venv <目录>` 后在该环境中 `pip install` 上面四个包。找不到环境时面板会显示警告条并给出相同的安装提示，`/api/sci-plot/render` 返回 503（`no_python_env`）。
-
-相关环境变量：
-
-- `SCI_PLOT_PYTHON`：指定 Python 解释器；
-- `DSH_HOME`：覆盖默认的 `~/.dsh`；绘图产物保存在 `%DSH_HOME%/sci-plot/output/<runId>/figure.{png,svg,pdf}`，仅保留最近 30 个目录。
+没有 uv 时可用 `python -m venv <目录>` 后在该环境中 `pip install -r requirements.txt`，或设置 `SCI_PLOT_PYTHON` 指向已装好这些包的 python。自动补齐失败时 `/api/sci-plot/render` 返回 503（`no_python_env`）。
 
 ## 路径
 
@@ -119,7 +137,7 @@ npm run build        # 生成 client.js
 
 ## 使用
 
-1. 打开 `http://127.0.0.1:3080`（或桌面端），点击左侧边栏「科研绘图」。
+1. 打开 `http://127.0.0.1:3080`（或桌面端），点击左侧边栏「科研绘图」。首次使用若本机尚无绘图环境，面板顶部会自动开始准备（显示进度），等待几秒到几十秒即可。
 2. 点击顶部「导入 CSV / Excel」上传数据文件，或点击「新建空表格」录入数据（可增删行列、改列名）。
 3. 在「选择图形」中点击一个图型卡片，然后在「数据映射」中确认/调整横轴列、分组列与数值列。
 4. 点击「生成图形」，等待 Python 出图；结果卡片显示图片、说明（行数/系列数/耗时）、提示与注意事项。
@@ -127,8 +145,9 @@ npm run build        # 生成 client.js
 
 ## 实现说明
 
-- **Host**：`index.js`、`parse.js`、`python.js`、`plot_worker.py`
-  - `GET /api/sci-plot/env`：探测 Python 绘图环境（`?refresh=1` 强制重测），返回 `{ ok, ready, python, version, source, packages }` 或未就绪时附带探测记录与安装提示。
+- **Host**：`index.js`、`parse.js`、`python.js`、`plot_worker.py`、`requirements.txt`
+  - `GET /api/sci-plot/env`：探测 Python 绘图环境（`?refresh=1` 强制重测），返回 `{ ok, ready, python, version, source, packages, setup }`；未就绪时附带探测记录、安装提示与 `setup` 进度（`idle / installing / done / failed`，含 `stage`、`message`、`error`、`attempts`、`logTail`）。
+  - `POST /api/sci-plot/setup`：若已就绪直接返回 `{ alreadyReady: true }`；否则在后台启动自动补齐（同一时间仅一个任务）并返回 `{ ok, started, setup }`，进度通过 `GET /env` 轮询。
   - `POST /api/sci-plot/parse`：请求体 `{ fileName, fileBase64 }`，返回 `{ ok, columns: [{ name, type }], rows, rowCount, colCount, truncated, meta }`；`meta` 含 CSV 的分隔符/编码或 Excel 的工作表信息。解析失败返回 400 与中文错误信息。
   - `POST /api/sci-plot/render`：请求体 `{ chartType, columns, rows, xColumn, yColumns }`，校验图型白名单、网格规整、最多 20 个数值列、总单元格不超过 200 万；由 `python.js` spawn `plot_worker.py`（JSON 经 stdin 传入，一行 `@@RESULT@@ {...}` 从 stdout 读回，超时 120 秒），返回 `{ ok, id, chartType, warnings, notes, stats, elapsedMs, files: { png, svg, pdf } }`，三个文件均为 data URL。
   - 所有响应带 `cache-control: no-store`。
@@ -136,6 +155,7 @@ npm run build        # 生成 client.js
   - 注册 `sidebar.panellist` 侧边栏入口（`order: 27`）与 `main` 主面板。
   - 界面文案经 `ctx.locale` 注册（`sciPlot` 命名空间，中英对照），可见文字走 `t()`。
   - 文件导入后用 `FileReader` 读成 base64 提交 `/parse`；空表格在客户端维护列数组与行数组，列类型随输入实时推断（纯数字判定为数值列）。
+  - 首次挂载请求 `GET /api/sci-plot/env`；未就绪时显示提示条并在 `setup` 为 `idle` 时自动调用一次 `POST /api/sci-plot/setup`，安装中显示步骤、spinner 并每 1.5 秒轮询，完成后提示条消失；失败时显示错误、镜像尝试列表、pip 日志尾部与「重试安装」按钮；错误以红色可关闭提示框显示。
   - 样式由组件挂载时注入（`.sp-` 前缀）、卸载时移除。
 - **Python Worker**：`plot_worker.py`
   - 读取 JSON 负载，解析数值列（空值/非数值会被忽略并计入统计），按图型用 matplotlib / seaborn 绘制并写出 `figure.png`、`figure.svg`、`figure.pdf`，把警告 `warnings`、说明 `notes`（如聚合提示）、统计 `stats` 以 `@@RESULT@@` 行返回。
@@ -147,6 +167,11 @@ npm run build        # 生成 client.js
 
 ## 变更记录
 
+- **未发布（version 仍为 0.1.0）**：支持新电脑自动补齐 Python 绘图环境。
+  - `python.js` 新增环境自动补齐：探测顺序加入 DSH 内置运行时 Python；没有可用环境时自动用 DSH 内置 Python（或系统 Python 3.10+ / uv）创建插件独立 venv 并安装 `requirements.txt`，按默认源 → 清华 TUNA → 阿里云 → 中科大 USTC 重试；使用 DSH 运行时创建 venv 时带 `--system-site-packages` 复用其 numpy/pandas/pillow，仅下载缺失的 matplotlib/seaborn 等。
+  - 新增 `POST /api/sci-plot/setup` 路由，`GET /api/sci-plot/env` 返回 `setup` 状态与进度；新增仓库根目录 `requirements.txt` 并加入 `package.json` 的 `files`。
+  - 客户端环境缺失提示条升级为自动安装流程：自动触发一次、显示安装步骤、安装中轮询、失败后展示错误/镜像尝试记录/日志尾部与「重试安装」按钮。
+  - 验证：新增 `verify-setup.mjs`（全新 `DSH_HOME` 下端到端自动补齐并真实出图），`verify-skeleton.mjs`（33 项）、`verify-pipeline.mjs`（61 项）、`verify-ui.mjs`（44 项，含安装中/失败两种界面状态）全部通过。
 - **未发布（version 仍为 0.1.0）**：实现科研绘图核心流程。
   - 新增宿主解析模块 `parse.js`（CSV/TSV/TXT 多编码与多分隔符解析、Excel 首个工作表解析、列类型推断与唯一列名）与内置 `vendor/xlsx-0.20.3/`。
   - 新增 Python 环境探测与调用模块 `python.js`、绘图 Worker `plot_worker.py`：8 种图型（折线、散点、柱状、面积、箱线、小提琴、直方图、相关性热力图），Okabe-Ito 配色，PNG（300 dpi）/ SVG / PDF 输出。

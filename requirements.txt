@@ -1,0 +1,6 @@
+# 科研绘图插件 Python 依赖
+# 安装位置：插件独立虚拟环境 <DSH_HOME>/sci-plot/venv（由插件自动创建）
+numpy>=2.0,<3
+pandas>=2.0,<4
+matplotlib>=3.8,<4
+seaborn>=0.13,<1

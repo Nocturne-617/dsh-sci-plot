@@ -10,11 +10,12 @@
 
 | 文件 | 职责 |
 |---|---|
-| `package.json` | 包声明：`dsh.bundle.patch` 指向 `cordis.patch.yml`，`dsh.client` 声明 Web 客户端入口；`files` 列出全部运行文件（含 `parse.js`、`python.js`、`plot_worker.py`、`vendor`） |
+| `package.json` | 包声明：`dsh.bundle.patch` 指向 `cordis.patch.yml`，`dsh.client` 声明 Web 客户端入口；`files` 列出全部运行文件（含 `parse.js`、`python.js`、`plot_worker.py`、`requirements.txt`、`vendor`） |
 | `cordis.patch.yml` | 将 `id: sci-plot`、`name: '@local/dsh-sci-plot'` 的插件行插入 profile 层叠 |
-| `index.js` | 宿主入口：`name` / `inject` / `apply(ctx)`，注册 env / parse / render 三个路由并校验请求 |
+| `index.js` | 宿主入口：`name` / `inject` / `apply(ctx)`，注册 env / setup / parse / render 四个路由并校验请求 |
 | `parse.js` | 数据文件解析：CSV/TSV/TXT（多编码、多分隔符、RFC4180）与 Excel 首个工作表，列类型推断与列名去重，导出大小/行列上限常量 |
-| `python.js` | Python 绘图环境探测（缓存）、venv 安装提示、spawn `plot_worker.py`、产物读取与输出目录清理 |
+| `python.js` | Python 绘图环境探测（缓存）、DSH 内置运行时/系统 Python/uv 查找、插件 venv 自动创建与依赖安装（镜像重试、进度状态机）、spawn `plot_worker.py`、产物读取与输出目录清理 |
+| `requirements.txt` | 插件独立 venv 的 Python 依赖范围（numpy / pandas / matplotlib / seaborn），由 `python.js` 自动安装 |
 | `plot_worker.py` | Python 绘图 Worker：读取 stdin JSON，按图型用 matplotlib/seaborn 绘制并输出 PNG/SVG/PDF |
 | `vendor/xlsx-0.20.3/` | SheetJS Community Edition 0.20.3（`xlsx.mjs`、`LICENSE`、`README.md`），供 `parse.js` 解析 Excel |
 | `src/client.js` | 客户端源码（`React.createElement`，无 JSX）：侧边栏入口与主面板（数据源、图型选择、数据映射、结果与下载） |
@@ -31,10 +32,24 @@
 
 ### `GET /api/sci-plot/env`
 
-探测 Python 绘图环境；带 `?refresh=1` 时强制重新探测（忽略进程内缓存）。
+探测 Python 绘图环境；带 `?refresh=1` 时强制重新探测（忽略进程内缓存）。安装进行中且未带 `refresh=1` 时快速返回当前进度，不再每次 spawn 探测进程。
 
-- 就绪：`{ ok: true, ready: true, source, python, version, packages: ['numpy','pandas','matplotlib','seaborn'] }`
-- 未就绪：`{ ok: true, ready: false, packages, attempts: [{ source, detail, version? }], hint }`，`hint` 为多行中文安装提示（含 uv venv / uv pip install 命令）。
+- 就绪：`{ ok: true, ready: true, source, python, version, packages: ['numpy','pandas','matplotlib','seaborn'], setup }`
+- 未就绪：`{ ok: true, ready: false, packages, attempts: [{ source, detail, version? }], hint, setup }`，`hint` 为多行中文提示（含自动安装说明与手动 uv 命令）。
+- `setup` 为自动补齐状态：`{ state: 'idle'|'installing'|'done'|'failed', stage: 'detect'|'python'|'venv'|'install'|'verify'|'done'|'', message, error, attempts: [{ source, index, ok, code, detail }], logTail, python, startedAt, finishedAt }`。
+
+### `POST /api/sci-plot/setup`
+
+先强制探测一次；已就绪返回 `{ ok: true, alreadyReady: true, started: false, setup }`。否则调用 `startSetup()` 在后台启动补齐任务，立即返回 `{ ok: true, alreadyReady: false, started, setup }`（已在安装中时 `started: false`）。进度通过轮询 `GET /env` 获取；同一时间只允许一个安装任务，失败后不会自动重试（由界面按钮再次调用本接口）。
+
+补齐流程（`python.js`）：
+
+1. **基础解释器** `findBaseInterpreter()`：按 `SCI_PLOT_PYTHON` → DSH 内置运行时 Python（`DSH_RUNTIMES_DIR`、`$DSH_HOME/dsh-runtimes/*`、`~/.dsh/dsh-runtimes/*`，优先 `dsh-primary-runtime`）→ `py -3` / 已知用户路径 / `python` / `python3` 顺序探测，要求 Python ≥ 3.10 且有 `venv` 模块（以及 pip 或 ensurepip）。全部不可用时查找 `uv`（`SCI_PLOT_UV`、`UV`、常见安装路径、`PATH`）。
+2. **venv** `ensureVenv()`：在 `<DSH_HOME>/sci-plot/venv` 创建独立环境；已存在且可启动则复用。基础解释器为 DSH 内置运行时（`runtime: true`）时使用 `--system-site-packages`，复用运行时自带的 numpy/pandas/pillow 等，只需下载 matplotlib/seaborn 及少量依赖；用 uv 兜底时先 `uv python install 3.12`（安装到 `<DSH_HOME>/sci-plot/python`）再 `uv venv --python 3.12`。
+3. **安装依赖** `installRequirements()`：`<venv python> -m pip install --disable-pip-version-check --no-input --prefer-binary --retries 1 --timeout 25 -r requirements.txt`（uv 兜底时 `uv pip install --python <venv python> -r requirements.txt`）。依次尝试：默认源（遵循 `PIP_INDEX_URL` 等 pip 配置）→ 清华 TUNA → 阿里云 → 中科大 USTC；每次尝试记录到 `setup.attempts`，日志尾部写入 `setup.logTail`。子进程环境清理 `PYTHONPATH`/`PYTHONHOME`/`PYTHONSTARTUP`，并把 `PIP_CACHE_DIR`、`UV_CACHE_DIR`、`TMP/TEMP/TMPDIR` 指向 `<DSH_HOME>/sci-plot/` 下。
+4. **校验**：`resolvePython({ force: true })` 重新探测插件 venv 并实际 import 四个包，通过后 `setup.state = 'done'`；否则 `failed` 并附带错误与日志尾部。
+
+辅助导出：`startSetup()`、`waitForSetup()`、`getSetupState()`、`venvPython()`、`dshHome()`、`dataRoot()`。
 
 ### `POST /api/sci-plot/parse`
 
@@ -102,8 +117,8 @@
 
 ## Python 环境探测
 
-- 候选顺序：`SCI_PLOT_PYTHON` → `%DSH_HOME%/sci-plot/venv`（Windows `Scripts/python.exe`，其他平台 `bin/python`）→ Windows 的 `py -3` 与已知用户级 Python 路径（`AppData/Local/Python/bin/python.exe`、`AppData/Local/Programs/Python/Python3{12,11,10}/python.exe`、`C:\Python3{12,11}\python.exe`，存在才加入）→ `python` → `python3`。
-- 每个候选运行一段内联探测脚本，实际检查 `numpy/pandas/matplotlib/seaborn` 是否可 import（`importlib.util.find_spec`），返回 Python 版本、`sys.executable` 与缺失包列表（15 秒超时）。
+- 可用环境候选顺序：`SCI_PLOT_PYTHON` → `%DSH_HOME%/sci-plot/venv`（Windows `Scripts/python.exe`，其他平台 `bin/python`）→ DSH 内置运行时 Python（`<root>/dsh-runtimes/<name>/dependencies/python/python.exe` 或 `bin/python3`，`<root>` 取 `DSH_RUNTIMES_DIR`、`dshHome()`、`~/.dsh`；优先 `dsh-primary-runtime`）→ Windows 的 `py -3` 与已知用户级 Python 路径（`AppData/Local/Python/bin/python.exe`、`AppData/Local/Programs/Python/Python3{13,12,11,10}/python.exe`、`C:\Python3{13,12,11}\python.exe`，存在才加入）→ `python` → `python3`；按命令路径去重。
+- 每个候选运行一段内联探测脚本，实际检查 `numpy/pandas/matplotlib/seaborn` 是否可 import（`importlib.util.find_spec`），返回 Python 版本、`sys.executable` 与缺失包列表（15 秒超时）。DSH 内置运行时通常只缺 matplotlib/seaborn，因此仅在未就绪时作为“基础解释器”参与自动补齐。
 - 可用结果缓存在模块变量 `resolved` 中；若 Worker 启动失败（如解释器被移除）且错误匹配 `无法启动|ENOENT`，会强制重新探测并重试一次。
 
 ## 绘图 Worker（`plot_worker.py`）
@@ -134,7 +149,7 @@
   - 数据源卡片展示文件名/来源、「N 行 × M 列」、CSV 的分隔符与编码或 Excel 的工作表名，以及只读预览（前 100 行，sticky 表头，数值/文本类型徽标）。
   - 图形卡片展示 8 个 `.sp-chart-tile`（名称 + 一句话描述）；选中后更新 `.sp-desc` 描述与数据映射区：折线/散点/柱状/面积提供横轴列下拉 + 数值列多选 chips；箱线/小提琴提供分组列下拉（仅文本列 + 「不分组」选项）+ 数值列 chips；直方图只显示数值列 chips；热力图只显示提示文案（使用全部数值列）。
   - 「生成图形」调用 `POST /api/sci-plot/render`；结果卡片显示 PNG（data URL）、`图表名 · N 行 · K 个系列 · 用时 X 秒` 元信息、`warnings` 列表、`notes` 文本，以及三个 `download` 链接（`科研图-<图型名>.png|svg|pdf`）。
-  - 首次挂载请求 `GET /api/sci-plot/env`；未就绪时在顶部显示警告条（含 Python 安装提示与「重新检测」按钮）；错误以红色可关闭提示框显示。
+  - 首次挂载请求 `GET /api/sci-plot/env`；未就绪时在顶部显示提示条：`setup.state` 为 `idle` 时自动调用一次 `POST /api/sci-plot/setup`（每个页面会话只自动触发一次）；`installing` 时显示当前 `setup.message`、spinner 并每 1.5 秒轮询 `GET /env`，完成后提示条随 `ready: true` 消失；`failed` 时显示错误信息、镜像尝试列表（`.sp-setup-list`）、手动兜底命令与「重试安装」「重新检测」按钮；错误以红色可关闭提示框显示。
   - 样式：组件挂载时注入 `.sp-` 前缀的 `<style>`，卸载时移除；颜色使用 dsh 主题变量（`--dsw-alias-*`），在宿主外预览时由验证脚本提供兜底色。
 
 ## 第三方许可
@@ -145,14 +160,17 @@
 
 | 脚本 | 覆盖 |
 |---|---|
-| `verify-skeleton.mjs` | 清单/导出/files 字段、3 条宿主路由注册、`client.js` 的 ModuleLoader 形状与插槽注册、locale 元数据（27 项） |
+| `verify-skeleton.mjs` | 清单/导出/files 字段（含 `requirements.txt`）、4 条宿主路由注册、`client.js` 的 ModuleLoader 形状与插槽注册、locale 元数据（33 项） |
 | `verify-pipeline.mjs` | 用真实宿主模块 + 真实 Python venv 覆盖文件解析（UTF-8/GBK/Excel/错误文件）、环境探测与 11 个渲染场景（61 项），生成样例数据到 `tmp/data/`、出图产物到 `tmp/out/` |
-| `verify-ui.mjs` | 真实客户端组件 + 真实 CSS，在 headless Edge（CDP）中跑 4 个场景（空状态 / 环境缺失 / 导入文件→折线图→热力图→箱线图 / 新建表格→柱状图），DOM 断言 34 项，截图到 `tmp/preview/ui-*.png` |
+| `verify-ui.mjs` | 真实客户端组件 + 真实 CSS，在 headless Edge（CDP）中跑 5 个场景（空状态 / 自动安装失败提示 / 自动安装中→完成后提示消失 / 导入文件→折线图→热力图→箱线图 / 新建表格→柱状图），DOM 断言 44 项，截图到 `tmp/preview/ui-*.png` |
+| `verify-setup.mjs` | 新电脑模拟：把 `DSH_HOME` 指向空的 `tmp/fresh-home`，验证 `env` 未就绪 → `POST setup` 自动用 DSH 内置运行时 Python 创建 venv、经镜像安装依赖 → `ready: true` → 用新环境真实渲染折线图并校验二次 setup 短路（8 项，首次约 25 秒；加 `--keep` 保留临时 home） |
 
 ## 待办与已知限制
 
 - 尚未实际安装到本机 dsh 的 `web` / `desktop` profile 做宿主内联调（`dsh plugin --profile web add E:\github\dsh-sci-plot`，并按需重启宿主）。
 - 本阶段按要求不提供出图设置、标题/坐标轴自定义、图片导出路径选择、绘图历史/方案保存等额外功能。
+- 自动补齐依赖网络下载 matplotlib/seaborn 等 wheel（以及没有 DSH 运行时/系统 Python 时 uv 下载 Python 3.12）；离线或内网环境需先手动准备 `SCI_PLOT_PYTHON` 或预置插件 venv。暂不支持离线 wheelhouse 配置。
+- 自动补齐若在 `~/.dsh/dsh-runtimes` 不存在且系统无 Python（npm 版 `dsh web` 精简环境）时依赖本机已有 `uv`；没有 `uv` 时会在面板给出安装提示。
 - Excel 仅读取第一个工作表；CSV 仅支持单表；不支持 `.xls` 加密文件或多 sheet 选择。
 - 非数值单元格在绘图时被忽略（预览阶段列类型按整列推断）。
 - 版本号仅在正式上传 GitHub/发版时统一变更；本地功能改动记录在本文件与 `README.md` 的「变更记录」中。
