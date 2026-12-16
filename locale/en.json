@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Scientific plotting",
-    "description": "Sidebar panel for scientific plotting: turn research data into reproducible, exportable publication figures. Currently a plugin skeleton; plotting features are pending."
+    "description": "Sidebar panel for scientific plotting: import CSV / Excel data or build a blank table, pick a common chart type, and render publication-quality figures with local matplotlib / seaborn (PNG, SVG, PDF)."
   },
   "panel": "Scientific plotting"
 }

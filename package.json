@@ -22,6 +22,10 @@
   },
   "files": [
     "index.js",
+    "parse.js",
+    "python.js",
+    "plot_worker.py",
+    "vendor",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
