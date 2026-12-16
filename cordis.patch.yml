@@ -1,0 +1,3 @@
+- insert:
+    - id: sci-plot
+      name: '@local/dsh-sci-plot'

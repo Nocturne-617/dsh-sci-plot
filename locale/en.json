@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Scientific plotting",
+    "description": "Sidebar panel for scientific plotting: turn research data into reproducible, exportable publication figures. Currently a plugin skeleton; plotting features are pending."
+  },
+  "panel": "Scientific plotting"
+}
