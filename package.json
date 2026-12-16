@@ -23,6 +23,8 @@
   "files": [
     "index.js",
     "parse.js",
+    "selection.js",
+    "model_plot.js",
     "python.js",
     "plot_worker.py",
     "requirements.txt",

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Scientific plotting",
-    "description": "Sidebar panel for scientific plotting: import CSV / Excel data or build a blank table, pick a common chart type, and render publication-quality figures with local matplotlib / seaborn (PNG, SVG, PDF). Automatically prepares its Python environment on first use."
+    "description": "Sidebar panel for scientific plotting: drag in or import CSV / Excel data or build a blank table, pick row/column selections and generated sequences with common chart types, and render publication-quality figures with local matplotlib / seaborn (PNG, SVG, PDF). Also includes sandboxed model script plotting, and automatically prepares its Python environment on first use."
   },
   "panel": "Scientific plotting"
 }

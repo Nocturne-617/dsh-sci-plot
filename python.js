@@ -154,6 +154,10 @@ function cleanEnv(extra = {}) {
   }
 }
 
+export function pythonEnv(extra = {}) {
+  return cleanEnv(extra)
+}
+
 const PROBE_CODE = [
   'import json,sys,importlib.util as u',
   "mods=['numpy','pandas','matplotlib','seaborn']",
@@ -625,6 +629,26 @@ function runWorker(py, payload, timeoutMs) {
   })
 }
 
+/** 读取 PNG 前 24 字节（IHDR）得到真实像素宽高；失败返回 null */
+export function pngPixelSize(buf) {
+  if (!buf || buf.length < 24) return null
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  for (let i = 0; i < 8; i++) if (buf[i] !== sig[i]) return null
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+}
+
+async function normalizeStats(raw, outputDir) {
+  const stats = raw && typeof raw === 'object' ? { ...raw } : {}
+  if (!stats.imageSize) {
+    try {
+      const buf = await readFile(join(outputDir, 'figure.png'))
+      const px = pngPixelSize(buf)
+      if (px) stats.imageSize = { width: px.width, height: px.height, dpi: 300 }
+    } catch { /* ignore */ }
+  }
+  return stats
+}
+
 function fileToDataUrl(path, mime) {
   return readFile(path).then((buf) => `data:${mime};base64,${buf.toString('base64')}`)
 }
@@ -691,7 +715,7 @@ export async function runRender(payload) {
       chartType: payload.chartType,
       warnings: Array.isArray(result.warnings) ? result.warnings : [],
       notes: Array.isArray(result.notes) ? result.notes : [],
-      stats: result.stats && typeof result.stats === 'object' ? result.stats : {},
+      stats: await normalizeStats(result.stats, usedDir),
       elapsedMs: Date.now() - started,
       files: { png, svg, pdf },
     }

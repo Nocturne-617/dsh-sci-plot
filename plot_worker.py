@@ -13,6 +13,7 @@ import sys
 import os
 import json
 import math
+import struct
 import warnings as _warnings
 
 RESULT_MARK = "@@RESULT@@ "
@@ -676,8 +677,148 @@ def draw_heatmap(ctx):
 
 
 # --------------------------------------------------------------------------
+# 选区（按行/按列）与生成数列
+# --------------------------------------------------------------------------
+
+def unique_col_name(base, existing):
+    name = base
+    k = 2
+    existing_set = {str(c) for c in existing}
+    while name in existing_set:
+        name = "%s_%d" % (base, k)
+        k += 1
+    return name
+
+
+def gen_sequence(cfg, n):
+    if n <= 0:
+        raise ValueError("没有可用于生成数列的数据点")
+    kind = str(cfg.get("kind") or "arithmetic").lower()
+    try:
+        start = float(cfg.get("start"))
+        param = float(cfg.get("param"))
+    except Exception:
+        raise ValueError("生成数列参数必须是数字")
+    if not (math.isfinite(start) and math.isfinite(param)):
+        raise ValueError("生成数列参数必须是有限数字")
+    idx = np.arange(n, dtype=float)
+    if kind == "geometric":
+        if start == 0 or param <= 0:
+            raise ValueError("等比数列要求起始项不为 0 且公比大于 0")
+        with np.errstate(over="ignore", invalid="ignore"):
+            vals = start * np.power(param, idx)
+    else:
+        kind = "arithmetic"
+        vals = start + param * idx
+    if not np.all(np.isfinite(vals)):
+        raise ValueError("生成数列数值溢出，请减小公比或调整起始项/公差")
+    return vals.astype(float), kind
+
+
+def describe_sequence(cfg, kind, n, axis):
+    param_name = "公差" if kind == "arithmetic" else "公比"
+    kind_name = "等差" if kind == "arithmetic" else "等比"
+    return "%s使用生成数列（%s，起始项 %s，%s %s，共 %d 项）" % (
+        axis, kind_name, fmt_cell(float(cfg.get("start"))), param_name,
+        fmt_cell(float(cfg.get("param"))), n,
+    )
+
+
+def row_label_column(df):
+    """按行模式：若第一列包含非数值文本，则视为行标签列，不参与绘图取值。"""
+    if df.shape[1] == 0:
+        return None
+    first = df.iloc[:, 0]
+    for v in first.tolist():
+        if v is None:
+            continue
+        s = str(v).strip()
+        if s == "":
+            continue
+        try:
+            float(s)
+        except Exception:
+            return df.columns[0]
+    return None
+
+
+def transform_rows(df, chart_type, warnings, notes, row_offset):
+    """按行选取：把选中的每一行变成一条系列，列名成为横轴类别。"""
+    label_col = row_label_column(df)
+    value_cols = [c for c in df.columns if c != label_col]
+    if not value_cols:
+        raise ValueError("按行绘图至少需要一列数值数据（行标签列不参与取值）")
+    labels = []
+    used = set()
+    for i in range(len(df)):
+        if label_col is not None:
+            base = fmt_cell(df.iloc[i][label_col]) or ("第%d行" % (row_offset + i + 1))
+        else:
+            base = "第%d行" % (row_offset + i + 1)
+        name = base
+        k = 2
+        while name in used:
+            name = "%s(%d)" % (base, k)
+            k += 1
+        used.add(name)
+        labels.append(name)
+
+    if chart_type in ("line", "scatter", "bar", "area"):
+        x_name = "列名"
+        while x_name in used:
+            x_name += "_"
+        records = []
+        for c in value_cols:
+            records.append([str(c)] + [df.iloc[i][c] for i in range(len(df))])
+        out = pd.DataFrame(records, columns=[x_name] + labels, dtype=object)
+        return out, x_name, labels
+
+    if chart_type in ("box", "violin"):
+        records = []
+        bad = 0
+        for i, label in enumerate(labels):
+            for c in value_cols:
+                raw = df.iloc[i][c]
+                s = fmt_cell(raw)
+                if s == "" or s in NUM_NA:
+                    continue
+                try:
+                    val = float(s)
+                except Exception:
+                    bad += 1
+                    continue
+                if math.isfinite(val):
+                    records.append([label, val])
+        if bad:
+            warnings.append("按行整理数据时忽略了 %d 个非数值单元格" % bad)
+        if not records:
+            raise ValueError("没有可绘制的数值数据")
+        return pd.DataFrame(records, columns=["分组", "数值"], dtype=object), "分组", ["数值"]
+
+    if chart_type == "hist":
+        data = {}
+        for i, label in enumerate(labels):
+            data[label] = [df.iloc[i][c] for c in value_cols]
+        return pd.DataFrame(data, dtype=object), None, labels
+
+    # heatmap：直接使用选中行列的数值列计算相关
+    return df, None, []
+
+
+# --------------------------------------------------------------------------
 # 主流程
 # --------------------------------------------------------------------------
+
+def png_size(path):
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+        if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        return struct.unpack(">II", head[16:24])
+    except Exception:
+        return None
+
 
 def main():
     try:
@@ -714,12 +855,62 @@ def main():
         fail("invalid_request", "数据表为空")
         return
     df = pd.DataFrame(norm_rows, columns=columns, dtype=object)
+    source_rows = int(len(df))
+    source_cols = int(df.shape[1])
+
+    orientation = "rows" if str(req.get("orientation") or "").strip().lower() == "rows" else "columns"
+    selection_info = req.get("selection") if isinstance(req.get("selection"), dict) else {}
+    try:
+        row_offset = max(0, int(selection_info.get("rowStart") or 1) - 1)
+    except Exception:
+        row_offset = 0
 
     xcol = req.get("xColumn")
     xcol = str(xcol) if isinstance(xcol, str) and xcol.strip() else None
     ycols_raw = req.get("yColumns") or []
     ycols = [str(y) for y in ycols_raw if isinstance(y, (str, int, float)) and str(y).strip()]
     warnings = []
+    notes = []
+    sequence = req.get("sequence") if isinstance(req.get("sequence"), dict) else {}
+    seq_x = sequence.get("x") if isinstance(sequence.get("x"), dict) else None
+    seq_y = sequence.get("y") if isinstance(sequence.get("y"), dict) else None
+    if seq_x and seq_y:
+        fail("invalid_request", "横轴与纵轴不能同时使用生成数列")
+        return
+
+    # 按行选取：把行转成系列，列名成为横轴
+    if orientation == "rows" and chart_type != "heatmap":
+        try:
+            df, row_xcol, row_ycols = transform_rows(df, chart_type, warnings, notes, row_offset)
+        except ValueError as error:
+            fail("render_failed", str(error))
+            return
+        xcol = row_xcol
+        ycols = row_ycols
+        notes.append("按行选取：选中的每一行作为一条系列，列名作为横轴类别")
+
+    # 生成数列：长度由另一个维度的数据长度决定（即当前表格的行数）
+    if seq_x or seq_y:
+        n_seq = len(df)
+        try:
+            if seq_x:
+                vals, kind = gen_sequence(seq_x, n_seq)
+                synth_x = unique_col_name("生成数列", df.columns)
+                df = df.copy()
+                df[synth_x] = vals
+                xcol = synth_x
+                notes.append(describe_sequence(seq_x, kind, n_seq, "横轴"))
+            if seq_y:
+                vals, kind = gen_sequence(seq_y, n_seq)
+                synth_y = unique_col_name("生成数列", df.columns)
+                df = df.copy()
+                df[synth_y] = vals
+                ycols = [synth_y]
+                notes.append(describe_sequence(seq_y, kind, n_seq, "纵轴"))
+        except ValueError as error:
+            fail("render_failed", str(error))
+            return
+
     ys = []
     if chart_type != "heatmap":
         ys = collect_y(df, ycols, warnings)
@@ -729,7 +920,7 @@ def main():
 
     ctx = {
         "df": df, "chartType": chart_type, "xcol": xcol,
-        "ys": ys, "warnings": warnings, "notes": [],
+        "ys": ys, "warnings": warnings, "notes": notes,
     }
 
     apply_style()
@@ -766,6 +957,7 @@ def main():
             created.append(path)
         w, h = fig.get_size_inches().tolist()
         plt.close(fig)
+        px = png_size(os.path.join(output_dir, "figure.png"))
     except Exception as error:
         fail("render_failed", "保存图片失败：" + str(error))
         return
@@ -774,11 +966,23 @@ def main():
     for _, s in ys:
         valid_points += int(s.notna().sum())
     stats = {
-        "rows": int(len(df)),
+        "rows": source_rows,
+        "cols": source_cols,
+        "orientation": orientation,
         "series": int(len(ys)) if chart_type != "heatmap" else int(len(df.columns)),
         "points": int(valid_points),
         "figInches": [round(float(w), 2), round(float(h), 2)],
     }
+    if px:
+        dpi = 300
+        pw, ph = int(px[0]), int(px[1])
+        stats["imageSize"] = {
+            "width": pw,
+            "height": ph,
+            "dpi": dpi,
+            "inches": [round(pw / dpi, 2), round(ph / dpi, 2)],
+            "mm": [round(pw / dpi * 25.4, 1), round(ph / dpi * 25.4, 1)],
+        }
     emit({"ok": True, "warnings": warnings, "notes": ctx.get("notes", []), "stats": stats, "files": created})
 
 
