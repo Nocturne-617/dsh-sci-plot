@@ -15,6 +15,7 @@ import json
 import math
 import struct
 import warnings as _warnings
+import re
 
 RESULT_MARK = "@@RESULT@@ "
 
@@ -85,21 +86,25 @@ def pick_fonts():
     return ordered or ["DejaVu Sans"]
 
 
-def apply_style():
+def apply_style(font_size=None):
     _warnings.filterwarnings("ignore")
     sns.set_theme(style="ticks", context="notebook")
     fonts = pick_fonts()
+    base = 11.0
+    fs = base if font_size is None else float(font_size)
+    fs = max(6.0, min(24.0, fs))
+    scale = fs / base
     plt.rcParams.update({
         # 直接给出字体名列表，matplotlib 才会逐字形回退（西文用 Arial，中文回退到雅黑/黑体）
         "font.family": fonts,
         "font.sans-serif": fonts,
         "axes.unicode_minus": False,
-        "font.size": 11,
-        "axes.labelsize": 12.5,
-        "axes.titlesize": 13,
-        "xtick.labelsize": 10.5,
-        "ytick.labelsize": 10.5,
-        "legend.fontsize": 10.5,
+        "font.size": fs,
+        "axes.labelsize": 12.5 * scale,
+        "axes.titlesize": 13 * scale,
+        "xtick.labelsize": 10.5 * scale,
+        "ytick.labelsize": 10.5 * scale,
+        "legend.fontsize": 10.5 * scale,
         "axes.edgecolor": "#2B2B2B",
         "axes.linewidth": 1.0,
         "axes.labelcolor": "#1F1F1F",
@@ -182,6 +187,41 @@ def fmt_cell(v):
     if isinstance(v, (int, np.integer)):
         return str(int(v))
     return str(v).strip()
+
+
+
+def compress_warnings(items):
+    """合并重复的「非数值单元格已忽略」警告为一条汇总。"""
+    if not items:
+        return []
+    out = []
+    # optional panel prefix + per-column non-numeric ignore
+    pat = re.compile(r'^(子图 \d+：)?列「(.+?)」有 (\d+) 个非数值单元格已忽略$')
+    groups = {}
+    order = []
+    for w in items:
+        m = pat.match(str(w))
+        if not m:
+            out.append(w)
+            continue
+        pref = m.group(1) or ''
+        if pref not in groups:
+            groups[pref] = []
+            order.append(pref)
+        groups[pref].append((m.group(2), int(m.group(3))))
+    for pref in order:
+        pairs = groups[pref]
+        if len(pairs) == 1:
+            col, n = pairs[0]
+            out.append('%s列「%s」有 %d 个非数值单元格已忽略' % (pref, col, n))
+        else:
+            total = sum(n for _, n in pairs)
+            names = [c for c, _ in pairs]
+            shown = '、'.join(names[:8])
+            if len(names) > 8:
+                shown += '…'
+            out.append('%s共 %d 项忽略了 %d 个非数值单元格（%s）' % (pref, len(pairs), total, shown))
+    return out
 
 
 def collect_y(df, ycols, warnings):
@@ -334,7 +374,19 @@ def sanitize_custom(raw):
                 series[k] = cfg
                 if cfg.get("label"):
                     names[k] = cfg["label"]
-    return {
+    font_size = _num_or_none(raw.get("fontSize"), 6.0, 24.0)
+    show_grid = bool(raw.get("showGrid"))
+    x_min = _num_or_none(raw.get("xMin"), -1e12, 1e12)
+    x_max = _num_or_none(raw.get("xMax"), -1e12, 1e12)
+    y_min = _num_or_none(raw.get("yMin"), -1e12, 1e12)
+    y_max = _num_or_none(raw.get("yMax"), -1e12, 1e12)
+    err_style = text(raw.get("errorBarStyle"), 16).lower()
+    if err_style not in ("sd", "none"):
+        err_style = "sd"
+    err_cap = _num_or_none(raw.get("errorBarCapsize"), 0.0, 12.0)
+    err_lw = _num_or_none(raw.get("errorBarLineWidth"), 0.4, 4.0)
+    err_color = _clean_hex_color(raw.get("errorBarColor"))
+    out = {
         "xLabel": text(raw.get("xLabel")),
         "yLabel": text(raw.get("yLabel")),
         "title": text(raw.get("title")),
@@ -343,7 +395,26 @@ def sanitize_custom(raw):
         "marker": marker,
         "seriesNames": names,
         "series": series,
+        "showGrid": show_grid,
+        "errorBarStyle": err_style,
     }
+    if font_size is not None:
+        out["fontSize"] = font_size
+    if x_min is not None:
+        out["xMin"] = x_min
+    if x_max is not None:
+        out["xMax"] = x_max
+    if y_min is not None:
+        out["yMin"] = y_min
+    if y_max is not None:
+        out["yMax"] = y_max
+    if err_cap is not None:
+        out["errorBarCapsize"] = err_cap
+    if err_lw is not None:
+        out["errorBarLineWidth"] = err_lw
+    if err_color:
+        out["errorBarColor"] = err_color
+    return out
 
 
 def series_cfg(ctx, name):
@@ -457,6 +528,51 @@ def apply_legend(ctx, ax, count, handles=None, labels=None):
         existing.remove()
     ax.legend(handles, labels, loc=loc, frameon=False, handlelength=1.8,
               borderaxespad=0.4, labelspacing=0.45)
+
+
+def apply_advanced_axes(ax, custom, y_prefix=""):
+    """应用网格线与坐标范围。y_prefix 为空时读 yMin/yMax；为 Left/Right 时读面板字段。"""
+    if ax is None or not isinstance(custom, dict):
+        return
+    if custom.get("showGrid"):
+        ax.grid(True, linestyle="--", linewidth=0.6, alpha=0.55, zorder=0)
+    x_min = custom.get("xMin")
+    x_max = custom.get("xMax")
+    if x_min is not None or x_max is not None:
+        cur = ax.get_xlim()
+        lo = float(x_min) if x_min is not None else cur[0]
+        hi = float(x_max) if x_max is not None else cur[1]
+        if lo > hi:
+            lo, hi = hi, lo
+        ax.set_xlim(lo, hi)
+    y_min_key = ("yMin" + y_prefix) if y_prefix else "yMin"
+    y_max_key = ("yMax" + y_prefix) if y_prefix else "yMax"
+    y_min = custom.get(y_min_key)
+    y_max = custom.get(y_max_key)
+    if y_min is not None or y_max is not None:
+        cur = ax.get_ylim()
+        lo = float(y_min) if y_min is not None else cur[0]
+        hi = float(y_max) if y_max is not None else cur[1]
+        if lo > hi:
+            lo, hi = hi, lo
+        ax.set_ylim(lo, hi)
+
+
+def sanitize_ratio_list(raw, expected):
+    if not isinstance(raw, (list, tuple)) or expected <= 0:
+        return None
+    vals = []
+    for item in list(raw)[:expected]:
+        try:
+            n = float(item)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(n) or n <= 0:
+            return None
+        vals.append(n)
+    if len(vals) != expected:
+        return None
+    return vals
 
 
 # --------------------------------------------------------------------------
@@ -578,6 +694,7 @@ def draw_line(ctx, filled=False, ax=None):
     apply_axis_labels(ax, ctx, x["label"], ylabel_for(ys))
     apply_title(ax, ctx)
     apply_legend(ctx, ax, len(ys))
+    apply_advanced_axes(ax, ctx.get('custom') or {})
     if own:
         sns.despine(ax=ax)
         fig.tight_layout()
@@ -623,6 +740,7 @@ def draw_scatter(ctx, ax=None):
     apply_axis_labels(ax, ctx, x["label"], ylabel_for(ys))
     apply_title(ax, ctx)
     apply_legend(ctx, ax, len(ys))
+    apply_advanced_axes(ax, ctx.get('custom') or {})
     if own:
         sns.despine(ax=ax)
         fig.tight_layout()
@@ -692,11 +810,16 @@ def draw_bar(ctx, ax=None):
                 label=series_label(ctx, name), zorder=3, **bar_kwargs,
             )
             if np.any(~np.isnan(sds_arr)):
-                has_err = True
-                ax.errorbar(
-                    pos + offset, height, yerr=err, fmt="none", ecolor="#333333",
-                    elinewidth=1.15, capsize=3.2, capthick=1.15, zorder=4,
-                )
+                custom_eb = ctx.get("custom") or {}
+                if (custom_eb.get("errorBarStyle") or "sd") != "none":
+                    has_err = True
+                    eb_color = custom_eb.get("errorBarColor") or "#333333"
+                    eb_lw = float(custom_eb.get("errorBarLineWidth") or 1.15)
+                    eb_cap = float(custom_eb.get("errorBarCapsize") if custom_eb.get("errorBarCapsize") is not None else 3.2)
+                    ax.errorbar(
+                        pos + offset, height, yerr=err, fmt="none", ecolor=eb_color,
+                        elinewidth=eb_lw, capsize=eb_cap, capthick=eb_lw, zorder=4,
+                    )
             finite = height[~np.isnan(means_arr)]
             if finite.size:
                 low = float(np.min(finite - err))
@@ -708,7 +831,11 @@ def draw_bar(ctx, ax=None):
         if has_err:
             notes.append("柱状图检测到重复分类，已按各组均值绘制，误差棒为标准差（SD）")
         else:
-            notes.append("柱状图检测到重复分类，已按各组均值绘制")
+            custom_eb = ctx.get("custom") or {}
+            if (custom_eb.get("errorBarStyle") or "sd") == "none":
+                notes.append("柱状图检测到重复分类，已按各组均值绘制（已关闭误差棒）")
+            else:
+                notes.append("柱状图检测到重复分类，已按各组均值绘制")
     else:
         allna = np.ones(n, dtype=bool)
         for _, s in ys:
@@ -748,6 +875,7 @@ def draw_bar(ctx, ax=None):
     apply_axis_labels(ax, ctx, xlabel, "数值" if aggregated else ylabel_for(ys))
     apply_title(ax, ctx)
     apply_legend(ctx, ax, k)
+    apply_advanced_axes(ax, ctx.get('custom') or {})
     if own:
         sns.despine(ax=ax)
         fig.tight_layout()
@@ -849,6 +977,7 @@ def _long_plot(ctx, kind, ax=None):
     apply_axis_labels(ax, ctx, default_xlabel, default_ylabel)
     apply_title(ax, ctx)
     apply_legend(ctx, ax, len(ys), handles, labels)
+    apply_advanced_axes(ax, ctx.get('custom') or {})
     if own:
         sns.despine(ax=ax)
         fig.tight_layout()
@@ -912,6 +1041,7 @@ def draw_hist(ctx, ax=None):
         for i, name in enumerate(names)
     ]
     apply_legend(ctx, ax, k, handles, [series_label(ctx, name) for name in names])
+    apply_advanced_axes(ax, ctx.get('custom') or {})
     if own:
         sns.despine(ax=ax)
         fig.tight_layout()
@@ -953,6 +1083,7 @@ def draw_heatmap(ctx, ax=None):
     plt.setp(ax.get_yticklabels(), rotation=0)
     apply_axis_labels(ax, ctx, "", "")
     apply_title(ax, ctx)
+    apply_advanced_axes(ax, ctx.get("custom") or {})
     if own:
         fig.tight_layout()
     return fig, ax
@@ -1210,8 +1341,10 @@ def draw_layer_on_ax(ctx, chart_type, ax):
 
 
 def compose_main(req, output_dir):
-    apply_style()
     layout = req.get("layout") if isinstance(req.get("layout"), dict) else {}
+    font_size = _num_or_none(layout.get("fontSize"), 6.0, 24.0)
+    show_grid = bool(layout.get("showGrid"))
+    apply_style(font_size)
     rows = int(round(_clamp_float(layout.get("rows"), 1, 1, 4)))
     cols = int(round(_clamp_float(layout.get("cols"), 1, 1, 4)))
     wspace = _clamp_float(layout.get("wspace"), 0.28, 0.0, 1.5)
@@ -1254,10 +1387,29 @@ def compose_main(req, output_dir):
             right = min(right, 0.86)
 
     fig = plt.figure(figsize=(width_in, height_in))
-    gs = fig.add_gridspec(rows, cols, wspace=wspace, hspace=hspace, left=left, right=right, bottom=bottom, top=top)
+    width_ratios = sanitize_ratio_list(layout.get("widthRatios"), cols)
+    height_ratios = sanitize_ratio_list(layout.get("heightRatios"), rows)
+    gs_kwargs = dict(wspace=wspace, hspace=hspace, left=left, right=right, bottom=bottom, top=top)
+    if width_ratios is not None:
+        gs_kwargs["width_ratios"] = width_ratios
+    if height_ratios is not None:
+        gs_kwargs["height_ratios"] = height_ratios
+    gs = fig.add_gridspec(rows, cols, **gs_kwargs)
     all_warnings = []
     all_notes = []
     all_legend_items = []
+    # 整图是否跨多个数据源：用于统一图例前缀（与同子图多图层规则一致）
+    _ds_names = set()
+    for _p in panels:
+        if not isinstance(_p, dict):
+            continue
+        for _layer in (_p.get("layers") or []):
+            if isinstance(_layer, dict):
+                _n = str(_layer.get("datasetName") or "").strip()
+                if _n:
+                    _ds_names.add(_n)
+    multi_dataset = len(_ds_names) > 1
+
     total_layers = 0
     used_ax = False
 
@@ -1316,7 +1468,7 @@ def compose_main(req, output_dir):
             ctx["defer_annotations"] = True
             ctx["paletteOffset"] = palette_offset
             dataset_name = str(layer.get("datasetName") or "").strip()
-            ctx["labelPrefix"] = (dataset_name + " · ") if (multi_layer and dataset_name) else ""
+            ctx["labelPrefix"] = (dataset_name + " · ") if (dataset_name and (multi_dataset or multi_layer)) else ""
             axis_side = "right" if str(layer.get("axis") or "").lower() == "right" and chart_type not in STANDALONE_TYPES else "left"
             target = ax
             if axis_side == "right":
@@ -1385,6 +1537,22 @@ def compose_main(req, output_dir):
         else:
             sns.despine(ax=ax)
 
+        panel_limits = {
+            "showGrid": show_grid,
+            "xMin": _num_or_none(panel.get("xMin"), -1e12, 1e12),
+            "xMax": _num_or_none(panel.get("xMax"), -1e12, 1e12),
+            "yMin": _num_or_none(panel.get("yMinLeft"), -1e12, 1e12),
+            "yMax": _num_or_none(panel.get("yMaxLeft"), -1e12, 1e12),
+        }
+        apply_advanced_axes(ax, panel_limits)
+        if ax2 is not None:
+            right_limits = {
+                "showGrid": show_grid,
+                "yMin": _num_or_none(panel.get("yMinRight"), -1e12, 1e12),
+                "yMax": _num_or_none(panel.get("yMaxRight"), -1e12, 1e12),
+            }
+            apply_advanced_axes(ax2, right_limits)
+
     if not used_ax:
         raise ValueError("没有可绘制的子图")
     if shared_legend and all_legend_items:
@@ -1434,7 +1602,7 @@ def compose_main(req, output_dir):
             "inches": [round(pw / dpi, 2), round(ph / dpi, 2)],
             "mm": [round(pw / dpi * 25.4, 1), round(ph / dpi * 25.4, 1)],
         }
-    emit({"ok": True, "warnings": all_warnings, "notes": all_notes, "stats": stats, "files": created})
+    emit({"ok": True, "warnings": compress_warnings(all_warnings), "notes": all_notes, "stats": stats, "files": created})
 
 
 def main():
@@ -1555,7 +1723,7 @@ def main():
         "ys": ys, "warnings": warnings, "notes": notes, "custom": custom,
     }
 
-    apply_style()
+    apply_style(custom.get("fontSize"))
     try:
         if chart_type == "line":
             fig, ax = draw_line(ctx, filled=False)
@@ -1615,7 +1783,7 @@ def main():
             "inches": [round(pw / dpi, 2), round(ph / dpi, 2)],
             "mm": [round(pw / dpi * 25.4, 1), round(ph / dpi * 25.4, 1)],
         }
-    emit({"ok": True, "warnings": warnings, "notes": ctx.get("notes", []), "stats": stats, "files": created})
+    emit({"ok": True, "warnings": compress_warnings(warnings), "notes": ctx.get("notes", []), "stats": stats, "files": created})
 
 
 if __name__ == "__main__":

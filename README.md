@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 侧边栏增加「科研绘图」主面板：导入研究数据、选择常见图型，由本机 **matplotlib / seaborn** 生成高质量科研插图，并可导出 PNG / SVG / PDF。除单图快速成图外，新增「整图编排」画布，支持多数据源、多子图、左右双 Y 轴、子图间距与导出 DPI 自定义；另有独立的「模型脚本绘图（沙箱）」页签。
 
-> 当前状态：**核心流程已实现**（导入/拖入/录入数据 → 选择图形、数据选区与标注样式 → 生成与导出），支持在新电脑上**自动补齐 Python 绘图环境**；提供「自动成图」「整图编排」「模型脚本绘图（沙箱）」三个页签。支持图名/轴名/图例/系列名/marker 等基础标注自定义、逐系列独立样式，以及多数据源多图层整图编排（多子图网格、跨行跨列、双 Y 轴、画布尺寸/间距/边距、共享图例与导出 DPI）；其余高级出图设置暂不提供。详细操作见下方「[使用说明](#使用说明)」。
+> 当前状态：**核心流程已实现**（导入/拖入/录入数据 → 选择图形、数据选区与标注样式 → 生成与导出），支持在新电脑上**自动补齐 Python 绘图环境**；提供「自动成图」「整图编排」「模型脚本绘图（沙箱）」三个页签。支持图名/轴名/图例/系列名/marker 等基础标注自定义、逐系列独立样式，以及多数据源多图层整图编排（多子图网格、跨行跨列、双 Y 轴、画布尺寸/间距/边距、共享图例与导出 DPI）；并提供可折叠的高级出图设置（全局字号、网格线、坐标范围、柱状图误差棒样式）、浏览器导出文件名自定义，以及基于 localStorage 的绘图方案保存/加载。详细操作见下方「[使用说明](#使用说明)」。
 
 包版本：`0.1.0`（版本号仅在上传 GitHub 时统一变更）  
 包名：`@local/dsh-sci-plot`
@@ -10,8 +10,8 @@
 ## 功能
 
 - **数据来源**
-  - 文件拖入：把 `.csv` / `.tsv` / `.txt` / `.xlsx` / `.xls` / `.xlsm` 文件拖到面板任意位置即可载入（根节点拦截 drag/drop 防止浏览器直接打开文件，投放层 `pointer-events:none` 不遮挡事件）；支持一次拖入或选择多个文件，按顺序追加到数据源库并激活最后一个；解析进行中拒绝换文件并提示。
-  - 多数据源库：多次导入或新建空表格会作为独立数据源追加（不再互相覆盖），面板上方显示数据源列表，可切换当前数据源、修改数据源名称（整图图例前缀）和移除数据源；单图页签使用当前激活数据源。
+  - 文件拖入：把 `.csv` / `.tsv` / `.txt` / `.xlsx` / `.xls` / `.xlsm` 文件拖到面板任意位置即可载入（根节点拦截 drag/drop 防止浏览器直接打开文件，投放层 `pointer-events:none` 不遮挡事件）；支持一次拖入或选择多个文件，按顺序加入数据源库并激活最后一个；若库中有完全未填写的「新建空表格」，第一个文件会替换它（保留原 id），其余文件继续追加。解析进行中拒绝换文件并提示。
+  - 多数据源库：多次导入或新建空表格会作为独立数据源追加（不再互相覆盖），面板上方显示数据源列表，可切换当前数据源、修改数据源名称（整图图例前缀）和移除数据源；单图页签使用当前激活数据源。若先「新建空表格」且表格完全未填写，再导入文件时用该文件**替换**空白表（保留原数据源 id），不会留下空数据源；已填写内容的空表格则保留并追加。多文件导入时，第一个文件可替换空白表，后续文件继续追加。
   - 导入 `.csv` / `.tsv` / `.txt`：UTF-8（含 BOM）优先，严格 UTF-8 解码失败时回退 GB18030；自动识别逗号、制表符、分号、竖线分隔符。
   - 导入 `.xlsx` / `.xls` / `.xlsm`：读取第一个工作表（使用内置的 SheetJS 0.20.3，已随插件打包在 `vendor/` 下）。
   - 新建空表格：默认 8 行 × 3 列，可「＋ 添加行」「＋ 添加列」、修改列名、直接在单元格填写数据，随输入自动推断列类型（数值 / 文本）。
@@ -20,7 +20,7 @@
 - **图型（8 种）**：折线图、散点图、柱状图、面积图、箱线图、小提琴图、直方图、相关性热力图。
 - **数据选区**：可按列（每列一个数据维度）或按行（每行一条系列/分组）绘图，并可指定第 x–y 行、第 x–y 列范围（1-based，含端点；留空表示全部，起止写反自动交换）。按行时第一列为文本则作为行标签列、不参与取值，否则用「第 N 行」；不同图型自动把行转成系列（折线/散点/柱状/面积）、长表（箱线/小提琴）或分布（直方图），热力图直接对选区内的数值列算相关。
 - **生成数列**：横轴或纵轴可用等差/等比数列替换真实数据，用户只需指定起始项与公差/公比，数列长度自动取另一维度数据长度（按列=选中的行数；按行=选中的数值列数）。横纵不能同时启用（勾选一侧自动关闭另一侧）；横轴数列仅支持折线/散点/柱状/面积图；按行模式箱线/小提琴不支持纵轴数列；启用纵轴数列时忽略所选数值列。
-- **数据映射**：随数据自动给出默认映射（可手动改）；只取数值列作绘图数据，文本列可用于横轴/分组；映射范围随选区变化，映射区只列出选区内的列。
+- **数据映射**：随数据自动给出默认映射（可手动改）。默认横轴优先：列名像时间/序号的数值列（如 time、t、时间、序号、index 等）→ 单调递增/递减的数值列（优先首列）→ 第一个数值列；**不再默认把低基数文本分类列当折线/散点/面积的横轴**（文本列仍可作为箱线/小提琴的分组列，用户也可手动改回）。只取数值列作绘图数据；映射范围随选区变化，映射区只列出选区内的列。
 - **标注与样式自定义**：图名（留空不显示）及位置（顶部居中 / 左对齐 / 右对齐）；横轴名称、纵轴名称（留空沿用默认列名）；图例位置（自动：多系列才显示 / 不显示 / 右上、左上、右下、左下、两侧居中、上/下/居中，共 11 种；指定明确方位时单系列也显示图例）；各曲线/系列名称（对所选数值列逐个改名，用于图例与系列标签，留空用原列名）；折线图、散点图的数据点 marker（自动按系列轮换，或统一指定圆点、方块、三角、菱形、星形等；折线图可设「无」）。热力图支持图名与横纵轴名称，不适用图例/系列名/marker。
 - **逐系列样式（每组数据单独设置）**：在「标注与样式」中，全局默认设置保留在上方，下方按当前图型与选区列出每一个系列（每条曲线/每批散点/每根柱子/每个分布），默认折叠为一行摘要（颜色预览、原系列名、显示名输入、颜色/线宽/线型/marker/大小摘要、是否已自定义），点击「编辑」单独展开设置面板（手风琴，可全部展开/收起）。优先级为 **逐系列设置 > 全局设置 > 自动轮换/默认样式**；未设置或留空的字段自动回退。
   - 折线图 / 面积图：颜色（Okabe-Ito 10 色色板、取色器、HEX 输入或恢复自动）、线宽（0.5–6 pt）、线型（实线/虚线/点线/点划线）、marker 样式（自动/无/10 种符号）、marker 大小（1.5–18 pt）、透明度（0.05–1）；面积图另有填充透明度（0.05–0.8）。
@@ -32,11 +32,16 @@
   - 数据源库：管理全部数据源（名称、行列数、移除），图层面板中选择数据源、图型、选区、生成数列与映射。
   - 子图与图层：网格 1–4 行 × 1–4 列（最多 12 个子图），每个子图可设起始行/列、跨行数/跨列数（支持非均匀布局）、子图标题及位置、横轴名、左/右 Y 轴名、子图图例位置；每个子图可添加 1–8 个图层，每个图层独立选择数据源、图型、数据选区/生成数列/映射、系列样式（显示名、颜色、marker/大小、线宽、线型、透明度、边框色/宽、面积填充透明度）；折线/散点/柱状/面积可叠加在同一子图，并通过「左轴/右轴」分配到双 Y 轴（左右轴共享 X 轴）；箱线图/小提琴图/直方图/热力图须单独占用子图。
   - 画布与间距：网格行数/列数、画布宽度/高度（英寸或厘米，留空按网格自动）、横向/纵向子图间距（wspace/hspace）、左/右/下/上四周边距；子图编号 `(a)(b)…` 可开关。
-  - 图例与导出：整图共享图例（底部/顶部/右侧，开启后替代各子图图例）；导出 DPI 72–1200（默认 300），PNG 像素尺寸严格等于画布尺寸 × DPI（保存时不用 tight bbox，保证画布与间距可预期），SVG/PDF 保持矢量；结果区显示实际像素、物理尺寸与所用 DPI。整图最多 20 个数据源、总单元格不超过 400 万。
+  - 图例与导出：整图共享图例（底部/顶部/右侧，开启后替代各子图图例）；导出 DPI 72–1200（默认 300），PNG 像素尺寸严格等于画布尺寸 × DPI（保存时不用 tight bbox，保证画布与间距可预期），SVG/PDF 保持矢量；结果区显示实际像素、物理尺寸与所用 DPI。整图最多 20 个数据源、总单元格不超过 400 万。 当整图使用多个数据源时，图例项统一为「数据源名 · 系列名」并按标签去重，避免同系列重复。
+
+  - **高级出图设置**：可折叠面板提供全局字号、网格线、横/纵轴范围；柱状图可配置误差棒（SD / 关闭，以及端帽、线宽、颜色）。整图编排另支持整图字号/网格、列宽比与行高比，以及每个子图的坐标范围。
+  - **导出文件名**：结果区下载前可填写导出文件名（不含扩展名）；文件仍由浏览器保存到默认下载目录。
+  - **绘图方案**：可保存/加载/删除自动成图或整图编排的设置方案（不含数据表内容），保存在浏览器 localStorage，最多 20 条。
+
   - 多图层文本横轴若类别或顺序不一致，会按各自顺序对齐并在提示中警告（数值横轴按真实数值自然对齐）；同一数据源的同一数据也可在多个子图/图层中重复引用。
 - **出图与导出**：每次出图返回 PNG / SVG / PDF 三种格式，面板内预览 PNG，并提供三个下载按钮；结果区显示**图片实际尺寸范围**（像素宽×高、英寸、毫米与 dpi，由 PNG IHDR 实际像素换算；整图页签使用所选 DPI）。
 - **模型脚本绘图（沙箱）**：与自动成图/整图编排以三个页签「自动成图 / 整图编排 / 模型脚本绘图（沙箱）」分隔。可选择宿主已配置的模型（通过 `remote.models.catalog()` 读取，含思考开关与思考档位，关闭思考传 `off`，未选档位不传 `reasoningEffort` 沿用模型默认），在临时对话区用自然语言描述需求；模型返回的 Python 代码块由插件在独立沙箱目录执行（写入选区裁剪后的 `data.csv`、`python -I` 隔离模式、干净环境变量、90 秒超时），回传回复、生成的脚本、stdout/stderr、图片（PNG 必选，可含 SVG/PDF）及真实尺寸；失败时把 stderr 摘要附到下一轮对话供模型修正。对话仅保存在本页面，切换/导入/新建数据或清空即丢弃。
-- **环境自动补齐**：插件安装到新电脑后首次打开面板时，自动使用 DSH 内置 Python 运行时在 `~/.dsh/sci-plot/venv` 创建插件独立虚拟环境并安装 `requirements.txt`（matplotlib / seaborn 等），界面显示进度，完成后即可直接出图；不会修改系统 Python，也无需用户手动执行命令。
+- **环境自动补齐**：插件安装到新电脑后首次打开面板时，自动使用 DSH 内置 Python 运行时在 `~/.dsh/sci-plot/venv` 创建插件独立虚拟环境并安装 `requirements.txt`（matplotlib / seaborn 等），界面显示进度，完成后即可直接出图；不会修改系统 Python，也无需用户手动执行命令。环境就绪后在底部「环境与数据」区域显示「绘图环境已就绪」。
 
 ## 图型与数据映射
 
@@ -204,7 +209,7 @@ npm run build        # 生成 client.js
 ### 快速开始
 
 1. 打开 `http://127.0.0.1:3080`（或桌面端），点击左侧边栏「科研绘图」。首次使用若本机尚无绘图环境，面板顶部会自动开始准备（显示进度，失败时可点「重试安装」或「一键安装绘图环境」），等待几秒到几十秒即可。
-2. 通过顶部「导入 CSV / Excel」选择一个或多个文件、把文件直接拖入面板，或点击「新建空表格」录入数据。导入/新建都会**追加**到数据源库，不会覆盖已有数据；在顶部「数据来源」卡片可以预览当前数据、切换当前激活数据源（点数据源名称 chip）、重命名或点 `×` 移除（至少保留一个）。
+2. 通过顶部「导入 CSV / Excel」选择一个或多个文件、把文件直接拖入面板，或点击「新建空表格」录入数据。导入/新建一般会**追加**到数据源库。例外：若库中已有完全未填写的「新建空表格」，随后导入的文件会**替换**该空白表（保留原数据源 id），不会留下空数据源；已填写内容的空表格会保留，导入的文件追加在其后。在顶部「数据来源」卡片可以预览当前数据、切换当前激活数据源（点数据源名称 chip）、重命名或点 `×` 移除（至少保留一个）。
 3. 如果使用「自动成图」或「模型脚本绘图（沙箱）」，先在「数据选区」卡片设置选区（默认全表）与可选的生成数列；如果使用「整图编排」，跳过这张全局选区卡，每个图层有自己的选区和数列设置。
 4. 在「自动成图」页签中完成单图：选择图形 → 调整数据映射 → 按需设置标注与样式（包括逐系列样式）→ 点击「生成图形」→ 查看结果与实际尺寸 → 下载 PNG / SVG / PDF。
 5. 需要多数据源叠加、多子图、双 Y 轴或自定义 DPI 时，切换到「整图编排」页签，按下方「整图编排操作步骤」配置画布、子图与图层后点击「生成整图」。
@@ -226,7 +231,7 @@ npm run build        # 生成 client.js
 ### 数据导入与数据源管理
 
 - **文件格式**：`.csv` / `.tsv` / `.txt`（自动识别逗号、制表符、分号、竖线；UTF-8（含 BOM）优先，失败回退 GB18030）；`.xlsx` / `.xls` / `.xlsm`（只读第一个工作表）。单文件上限 32 MB；最多 200000 行、200 列，超出截断；按整列推断数值/文本。
-- **连续导入**：多次点击导入或一次选择多个文件，都会按顺序解析并**追加**为独立数据源；重复导入同名文件也会新增一项（各自有独立 id）。多文件解析时若某个失败，会显示错误但继续尝试其余文件。
+- **连续导入**：多次点击导入或一次选择多个文件，都会按顺序解析并加入数据源库。若其中存在完全未填写的「新建空表格」，第一个导入文件会替换它（保留原 id），其余文件追加。除此之外，重复导入同名文件也会新增一项（各自有独立 id）。多文件解析时若某个失败，会显示错误但继续尝试其余文件。
 - **拖入**：把文件拖到面板任意位置，出现虚线投放层后松手即可；支持一次拖入多个文件；解析中（`busy`）会拒绝并提示。
 - **新建空表格**：默认 8 行 × 3 列空白单元格，可直接编辑单元格与列名，用「＋ 添加行」「＋ 添加列」扩展；随输入实时推断数值/文本列；新建后自动命名为「空表格 N」并追加。
 - **数据源 chips**：顶部数据来源卡片中的 chips 对应全部数据源，高亮的为当前激活数据源。单图与沙箱只使用当前激活数据源；整图编排里每个图层各自选择数据源，顶部 chip 切换**不会**改动整图图层的数据源。切换激活数据源会重置单图的选区/数列/标注样式，并清空沙箱对话。
@@ -254,7 +259,7 @@ npm run build        # 生成 client.js
 
 1. 在顶部数据来源卡片确认当前数据源，按需在「数据选区」设置行列范围与生成数列。
 2. 在「选择图形」中点击 8 种图型卡片之一（折线、散点、柱状、面积、箱线、小提琴、直方图、相关性热力图）。
-3. 在「数据映射」确认或修改映射：折线/散点/柱状/面积选择横轴列（选区内文本列可用于分类横轴）并点选一个或多个数值列 chips（蓝框高亮表示已选）；箱线/小提琴选择分组列（可「不分组」）与数值列；直方图只选数值列；热力图无需选择列。默认映射会自动取分类列作 X、数值列作 Y，手动改过映射后不会被自动覆盖。
+3. 在「数据映射」确认或修改映射：折线/散点/柱状/面积选择横轴列（选区内文本列可用于分类横轴）并点选一个或多个数值列 chips（蓝框高亮表示已选）；箱线/小提琴选择分组列（可「不分组」）与数值列；直方图只选数值列；热力图无需选择列。默认横轴优先选择列名像时间/序号的数值列，其次是单调递增或递减的数值列（优先首列），再次是第一个数值列；不会默认把文本分类列当作横轴。手动改过映射后不会被自动覆盖。
 4. 在「标注与样式」中设置全局图名及位置、横/纵轴名称、图例位置、全局 marker；再按需展开下方逐系列卡片，为每个系列单独设置显示名、颜色、线宽/线型/marker/marker 大小/点大小/透明度/填充透明度/边框色与宽度等（不同图型显示的字段不同）；支持单系列/全部「恢复自动」以及把某系列样式复制到其他系列（不覆盖目标显示名）。
 5. 点击「生成图形」。结果卡片显示 PNG 预览、`图表名 · N 行 · K 系列 · 用时`、实际尺寸（像素/英寸/mm/dpi）、提示 `warnings`、说明 `notes`，以及「保存 PNG / SVG / PDF」下载按钮。
 
@@ -283,7 +288,7 @@ npm run build        # 生成 client.js
    - `系列样式`：按当前图层数据映射列出每个系列（显示名、颜色与恢复自动、marker、marker 大小、线宽、线型、透明度、边框色/宽、面积填充透明度；按图型裁剪显示）。图层内不单独设置标题/子图图例，这些统一在「子图列表」的子图设置里填写。
    - **独立图型限制**：箱线图、小提琴图、直方图、热力图必须独占一个子图（该子图只能有 1 个图层）；若当前子图已有多个图层，切到这些图型会被阻止并提示，需要先移除其他图层。它们也不能分配到右轴。
    - **多图层文本横轴**：同一子图内多个图层都使用文本分类横轴且类别/顺序不一致时，结果会按各层自身顺序叠加并在 `warnings` 中提示，不会自动合并类别；建议统一类别顺序或改用数值横轴（数值横轴按真实数值对齐）。
-5. **生成与导出**：点击底部「生成整图」，结果区显示 PNG 预览、`N 个子图 · M 个图层 · DPI · 用时`、实际尺寸（像素/英寸/mm/dpi）、警告与说明，以及「保存 PNG / SVG / PDF」下载（文件名 `整图-<id>.png|svg|pdf`）。生成中或忙碌时按钮禁用。
+5. **生成与导出**：点击底部「生成整图」，结果区显示 PNG 预览、`N 个子图 · M 个图层 · DPI · 用时`、实际尺寸（像素/英寸/mm/dpi）、警告与说明，以及「保存 PNG / SVG / PDF」下载。默认文件名是 `整图.png|svg|pdf`；若在结果区填写了导出文件名，则使用该文件名。文件保存到浏览器下载目录。生成中或忙碌时按钮禁用。
 6. **整图常用配置示例**：
    - **左右双 Y 轴**：同一子图添加两个图层（如折线 + 散点），第一层保持「左轴」，第二层「所属 Y 轴」选「右轴」；在「子图列表」填好左/右 Y 轴名称，必要时把子图图例设为「自动」或开启整图共享图例。
    - **2×2 多子图**：网格行/列设为 2×2，添加 4 个子图自动占位；如需某个子图占满两列，把该子图 `跨列数` 设为 2。
@@ -303,7 +308,7 @@ npm run build        # 生成 client.js
 
 | 问题 | 原因与处理 |
 |---|---|
-| 拖入/导入了多个文件，为什么只看到当前一个数据？ | 所有文件都追加到数据源库；顶部数据来源卡片的 chips 可切换当前激活数据源。整图编排的数据源库/图层数据源下拉可分别选用任意数据源 |
+| 拖入/导入了多个文件，为什么只看到当前一个数据？ | 文件会加入数据源库（若存在完全空白的空表格，第一个文件会替换它）；顶部数据来源卡片的 chips 可切换当前激活数据源。整图编排的数据源库/图层数据源下拉可分别选用任意数据源 |
 | 整图编排里数值列 chip 点了没反应？ | 已选列会以蓝色高亮（`is-on`）；若仍异常请刷新页面确保加载的是最新 `client.js`。默认映射已自动选中全部数值列，点击可取消/重新勾选 |
 | 为什么整图编排下看不到「数据选区」卡片？ | 整图每个图层拥有独立的选区/数列/映射，请到「数据图层」卡片内设置 |
 | 为什么某个图型不能叠在已有图层上，或右轴选项没了？ | 箱线图、小提琴图、直方图、热力图必须独占子图且只能用左轴；先移除该子图其他图层再切换图型 |
@@ -321,8 +326,8 @@ npm run build        # 生成 client.js
   - `GET /api/sci-plot/env`：探测 Python 绘图环境（`?refresh=1` 强制重测），返回 `{ ok, ready, python, version, source, packages, setup }`；未就绪时附带探测记录、安装提示与 `setup` 进度（`idle / installing / done / failed`，含 `stage`、`message`、`error`、`attempts`、`logTail`）。
   - `POST /api/sci-plot/setup`：若已就绪直接返回 `{ alreadyReady: true }`；否则在后台启动自动补齐（同一时间仅一个任务）并返回 `{ ok, started, setup }`，进度通过 `GET /env` 轮询。
   - `POST /api/sci-plot/parse`：请求体 `{ fileName, fileBase64 }`，返回 `{ ok, columns: [{ name, type }], rows, rowCount, colCount, truncated, meta }`；`meta` 含 CSV 的分隔符/编码或 Excel 的工作表信息。解析失败返回 400 与中文错误信息。
-  - `POST /api/sci-plot/render`：请求体 `{ chartType, columns, rows, xColumn, yColumns, selection?, sequence?, custom? }`；`selection` 为 `{ orientation: 'columns'|'rows', rowStart, rowEnd, colStart, colEnd }`（可空/省略表示全范围），`sequence` 为 `{ x?: { kind: 'arithmetic'|'geometric', start, param }, y?: ... }`（横纵不能同时存在）；`custom` 为 `{ xLabel?, yLabel?, title?, titlePosition?: 'center'|'left'|'right', legendPosition?: 'auto'|'none'|'upper right'|'upper left'|'lower right'|'lower left'|'center right'|'center left'|'upper center'|'lower center'|'center', marker?: 'auto'|'none'|'o'|'s'|'^'|'D'|'v'|'*'|'P'|'X'|'h'|'p', seriesNames?: { 原列名: 新名称 }, series?: { 系列key: { label?, color?, edgeColor?, lineStyle?: 'solid'|'dashed'|'dotted'|'dashdot', marker?, lineWidth?, markerSize?, alpha?, fillAlpha?, edgeWidth? } } }`（颜色仅接受 `#RRGGBB`，数值由宿主夹紧到合法范围，最多 100 个系列配置），宿主清洗长度/白名单后原样传给 Worker。校验图型白名单、网格规整、选区与数列规则、最多 20 个数值列、总单元格不超过 200 万；按选区裁剪后交给 `python.js` spawn `plot_worker.py`（JSON 经 stdin 传入，一行 `@@RESULT@@ {...}` 从 stdout 读回，超时 120 秒），返回 `{ ok, id, chartType, warnings, notes, stats, elapsedMs, files: { png, svg, pdf } }`，三个文件均为 data URL；`stats` 含 `rows/cols/orientation/series/points/figInches/imageSize{width,height,dpi,inches,mm}`。
-  - `POST /api/sci-plot/compose`：整图编排接口。请求体 `{ datasets: [{ id, name, columns, rows }], layout: { rows, cols, wspace, hspace, left, right, bottom, top, width, height, unit: 'in'|'cm' }, dpi, sharedLegend?, sharedLegendPosition?: 'bottom'|'top'|'right', panelLabels?, panels: [{ id?, row, col, rowSpan, colSpan, title?, titlePosition?, xLabel?, yLabelLeft?, yLabelRight?, legendPosition?, layers: [{ chartType, datasetId, axis?: 'left'|'right', selection?, sequence?, xColumn?, yColumns?, custom? }] }] }`。宿主逐数据集校验网格与总单元格（≤400 万）、最多 20 个数据源、12 个子图、每子图 8 个图层、单图层 20 个数值列；按图层选区裁剪后生成与 render 同构的图层 payload，再交给 `runCompose` → Worker（`mode:'compose'`），返回 `{ ok, id, warnings, notes, stats, elapsedMs, files: { png, svg, pdf } }`，`stats` 含 `mode/panels/layers/dpi/grid/figInches/imageSize{width,height,dpi,inches,mm}`。独立成图的箱线/小提琴/直方图/热力图与其他图层混用、无效数据源、缺失数值列等返回 400。
+  - `POST /api/sci-plot/render`：请求体 `{ chartType, columns, rows, xColumn, yColumns, selection?, sequence?, custom? }`；`selection` 为 `{ orientation: 'columns'|'rows', rowStart, rowEnd, colStart, colEnd }`（可空/省略表示全范围），`sequence` 为 `{ x?: { kind: 'arithmetic'|'geometric', start, param }, y?: ... }`（横纵不能同时存在）；`custom` 为 `{ xLabel?, yLabel?, title?, titlePosition?: 'center'|'left'|'right', legendPosition?: 'auto'|'none'|'upper right'|'upper left'|'lower right'|'lower left'|'center right'|'center left'|'upper center'|'lower center'|'center', marker?: 'auto'|'none'|'o'|'s'|'^'|'D'|'v'|'*'|'P'|'X'|'h'|'p', seriesNames?: { 原列名: 新名称 }, series?: { 系列key: { label?, color?, edgeColor?, lineStyle?: 'solid'|'dashed'|'dotted'|'dashdot', marker?, lineWidth?, markerSize?, alpha?, fillAlpha?, edgeWidth? } }, fontSize?, showGrid?, xMin?, xMax?, yMin?, yMax?, errorBarStyle?: 'sd'|'none', errorBarCapsize?, errorBarLineWidth?, errorBarColor? }`（颜色仅接受 `#RRGGBB`，数值由宿主夹紧到合法范围，最多 100 个系列配置），宿主清洗长度/白名单后原样传给 Worker。校验图型白名单、网格规整、选区与数列规则、最多 20 个数值列、总单元格不超过 200 万；按选区裁剪后交给 `python.js` spawn `plot_worker.py`（JSON 经 stdin 传入，一行 `@@RESULT@@ {...}` 从 stdout 读回，超时 120 秒），返回 `{ ok, id, chartType, warnings, notes, stats, elapsedMs, files: { png, svg, pdf } }`，三个文件均为 data URL；`stats` 含 `rows/cols/orientation/series/points/figInches/imageSize{width,height,dpi,inches,mm}`。
+  - `POST /api/sci-plot/compose`：整图编排接口。请求体 `{ datasets: [{ id, name, columns, rows }], layout: { rows, cols, wspace, hspace, left, right, bottom, top, width, height, unit: 'in'|'cm', fontSize?, showGrid?, widthRatios?, heightRatios? }, dpi, sharedLegend?, sharedLegendPosition?: 'bottom'|'top'|'right', panelLabels?, panels: [{ id?, row, col, rowSpan, colSpan, title?, titlePosition?, xLabel?, yLabelLeft?, yLabelRight?, legendPosition?, xMin?, xMax?, yMinLeft?, yMaxLeft?, yMinRight?, yMaxRight?, layers: [{ chartType, datasetId, axis?: 'left'|'right', selection?, sequence?, xColumn?, yColumns?, custom? }] }] }`。宿主逐数据集校验网格与总单元格（≤400 万）、最多 20 个数据源、12 个子图、每子图 8 个图层、单图层 20 个数值列；按图层选区裁剪后生成与 render 同构的图层 payload，再交给 `runCompose` → Worker（`mode:'compose'`），返回 `{ ok, id, warnings, notes, stats, elapsedMs, files: { png, svg, pdf } }`，`stats` 含 `mode/panels/layers/dpi/grid/figInches/imageSize{width,height,dpi,inches,mm}`。独立成图的箱线/小提琴/直方图/热力图与其他图层混用、无效数据源、缺失数值列等返回 400。
   - `POST /api/sci-plot/sandbox/chat`：请求体 `{ provider, model, reasoningEffort?, messages, columns, rows, selection? }`；校验选区并裁剪数据，调用 `model_plot.js`：构造含数据上下文的中文系统提示 → `ctx.llm.prepareCall` + 流式收集文本 → 取最后一个 Python 代码块 → 在 `<DSH_HOME>/sci-plot/sandbox/<runId>/` 沙箱执行（90 秒超时）→ 返回 `{ ok: true, reply, hasCode, executed: { ok, code, stdout, stderr, error, timedOut, figure: { name, png, svg, pdf, width, height, dpi, bytes } | null, elapsedMs } | null, elapsedMs }`。模型/参数错误 400，LLM 调用失败 502，无 Python 环境时 `executed.ok=false` 且 `error='no_python_env'`。
   - `POST /api/sci-plot/cleanup`：卸载前清理。请求体必须为 `{ "confirm": true }`，否则 400 `confirm_required`；删除整个 `<DSH_HOME>/sci-plot` 目录（venv、缓存、uv 安装的 Python、临时文件、输出与沙箱目录），返回 `{ ok: true, removed, freedBytes, path }`；安装进行中返回 409 `setup_running`；删除后重置环境探测缓存与 `setup` 状态。只允许删除插件专用目录（路径校验失败 400 `unsafe_path`），不影响 DSH 运行时、系统 Python 或用户其他文件。`GET /api/sci-plot/env` 额外返回 `dataDir` 供界面显示。
   - 所有响应带 `cache-control: no-store`。
@@ -330,7 +335,7 @@ npm run build        # 生成 client.js
   - 注册 `sidebar.panellist` 侧边栏入口（`order: 27`）与 `main` 主面板（带 `inject: () => ({ remote: ctx.remote })`），`inject = ['slots','locale','layout','remote','remote.models']`。
   - 界面文案经 `ctx.locale` 注册（`sciPlot` 命名空间，中英对照），可见文字走 `t()`。
   - 文件导入（按钮或拖入）统一走 `loadFile`：用 `ArrayBuffer` 读成 base64 提交 `/parse`；空表格在客户端维护列数组与行数组，列类型随输入实时推断（纯数字判定为数值列）。
-  - 拖拽：根节点监听 `dragenter/dragover/dragleave/drop`，仅 `dataTransfer.types` 含 `Files`（或 `items` 含 file）时亮起覆盖全面板的虚线投放层（`pointer-events:none`）；`dragover`/`drop` 一律 `preventDefault`；多文件按顺序追加为多个数据源；`busy` 时拒绝并提示。
+  - 拖拽：根节点监听 `dragenter/dragover/dragleave/drop`，仅 `dataTransfer.types` 含 `Files`（或 `items` 含 file）时亮起覆盖全面板的虚线投放层（`pointer-events:none`）；`dragover`/`drop` 一律 `preventDefault`；多文件按顺序加入数据源库；若存在完全未填写的空表格，第一个文件替换它，其余追加。`busy` 时拒绝并提示。
   - 整图编排：客户端状态含 `datasets`/`activeId` 与 `ComposerTab` 内部 `composer`（layout、dpi、sharedLegend、panelLabels、panels[].layers[]）；`buildComposeLayerPayload` 汇总图层选区/数列/映射/可见系列样式，`onRender` 提交 `/compose`。固定 4×4 上限网格，新增子图自动寻找空网格（满时自动扩行/扩列）；`composeSeriesKeys` 与 Worker 同源保持逐系列样式 key 一致；图层切换数据源或选区会重置该图层映射，图表切换为独立图型且存在其他图层时拒绝并提示。
   - 选区与生成数列：客户端维护 `selection`（起始/结束行列为空表示全部）、`seqX`/`seqY`（启用、等差/等比、起始项、公差/公比）；选框改变时 chips 与下拉只列选区内的列；启用一侧生成数列自动关闭另一侧；切到不支持该数列的图型/方向时自动关闭；行数列长度提示按选区面积实时计算。
   - 沙箱页签：`loadModels` 调 `remote.models.catalog()` 读取 `groups[].models[]`，提取 `provider/model/label/reasoning.efforts/defaultEffort`；`ThinkingControls` 提供思考开关（`off`）与档位下拉；临时对话区渲染消息、代码/脚本 details、执行结果图（含实际尺寸、PNG/SVG/PDF 下载）、stdout/stderr 与失败原因；请求失败撤回本次用户消息并还原文案。
@@ -351,6 +356,23 @@ npm run build        # 生成 client.js
 更细的行为说明（请求/响应字段、解析规则、图型实现与校验脚本）见 [`docs/DETAIL.md`](docs/DETAIL.md)。
 
 ## 变更记录
+
+- **未发布（version 仍为 0.1.0）**：可用性优化（2026-12-18），不改版本号。
+  - **默认数据映射**：`defaultMapping` 优先时间/序号类数值列或单调数值列作横轴，避免把 `category` 等低基数文本列默认成折线横轴；用户仍可手动改。
+  - **空白空表格替换**：导入/拖入文件时，若存在 `source==='table'` 且单元格全空的数据源，用文件替换它（保留 id）；已填写的空表格则追加。多文件时首个可替换、其余追加。
+  - **整图 layout 校验**：`sanitizeFigureLayout` 对未知字段（如 `nrows`/`ncols`）或缺 `rows`/`cols` 返回 400 并说明期望字段；客户端合法请求不受影响。
+  - **按行警告合并**：`plot_worker.compress_warnings` 将多条「非数值单元格已忽略」合并为一条汇总。
+  - **共享图例前缀**：整图存在多个数据源时，所有子图统一使用 `数据源名 · 系列名` 前缀（与同子图多图层规则一致），共享图例按标签去重，避免同系列一有前缀一无前缀而重复。
+  - **环境就绪提示**：底部「环境与数据」在 `env.ready===true` 时显示「绘图环境已就绪」。
+  - 当时未做：字体优先适配、错误/界面英文化、拆分 `src/client.js`、高级出图设置/导出路径/方案保存。其中拆分源码、高级出图设置、导出文件名和方案保存已在随后的第十二轮补上。
+
+- **第十二轮（暂缓项落地）**：拆分客户端源码；补齐文档所列高级出图设置、导出文件名与绘图方案保存（版本仍为 0.1.0）。
+  - 源码拆分：`src/client.js` 拆为 `constants.js` / `locale.js` / `styles.js` / `helpers.js` / `composer-tab.js` / `client.js`，`npm run build` 仍由 `build.mjs` 从 `src/client.js` 打包；行为与拆分前一致。
+  - 高级出图：自动成图 custom 与整图 layout/子图支持全局字号、网格线、坐标范围；柱状图误差棒可关/调端帽线宽颜色；整图支持 widthRatios/heightRatios。
+  - 导出：仅自定义浏览器下载文件名（不含扩展名），保存位置仍是浏览器下载目录；不提供任意文件系统路径写入。
+  - 方案：自动成图/整图编排的设置（不含数据表）可保存到 localStorage 键 dsh-sci-plot.schemes.v1（最多 20 条），可加载/删除。
+  - 文档：更新 README / DETAIL 当前能力描述；历史「未做」条目保留为当时状态。
+  - 仍未做：中英文字体族自选与优先适配、英文等多语言界面适配。
 
 - **未发布（version 仍为 0.1.0）**：完善使用说明文档：新增「使用说明」完整章节（快速开始、界面与页签总览、数据导入与数据源管理、数据选区与生成数列、自动成图步骤、整图编排步骤与常用配置示例、沙箱步骤、11 条 FAQ），并同步修正三页签描述、整图 DPI/尺寸、自动补齐失败接口、多图层图例前缀与单数据源单元格上限等说明；`docs/DETAIL.md` 增加「界面与使用流程」。仅文档更新，无代码改动。
 - **未发布（version 仍为 0.1.0）**：新增「整图编排」画布：多数据源、多子图、左右双 Y 轴、间距/边距/画布尺寸、共享图例、子图编号与导出 DPI 自定义。

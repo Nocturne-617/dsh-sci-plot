@@ -105,7 +105,18 @@ function sanitizeCustom(raw) {
       if (cfg.label) seriesNames[k] = cfg.label
     }
   }
-  return {
+  const fontSize = cleanOptionalNumber(src.fontSize, 6, 24)
+  const showGrid = src.showGrid === true
+  const xMin = cleanOptionalNumber(src.xMin, -1e12, 1e12)
+  const xMax = cleanOptionalNumber(src.xMax, -1e12, 1e12)
+  const yMin = cleanOptionalNumber(src.yMin, -1e12, 1e12)
+  const yMax = cleanOptionalNumber(src.yMax, -1e12, 1e12)
+  let errorBarStyle = cleanCustomText(src.errorBarStyle, 16).toLowerCase()
+  if (errorBarStyle !== 'sd' && errorBarStyle !== 'none') errorBarStyle = 'sd'
+  const errorBarCapsize = cleanOptionalNumber(src.errorBarCapsize, 0, 12)
+  const errorBarLineWidth = cleanOptionalNumber(src.errorBarLineWidth, 0.4, 4)
+  const errorBarColor = cleanHexColor(src.errorBarColor)
+  const out = {
     xLabel: cleanCustomText(src.xLabel),
     yLabel: cleanCustomText(src.yLabel),
     title: cleanCustomText(src.title),
@@ -114,7 +125,18 @@ function sanitizeCustom(raw) {
     marker: MARKER_CHOICES.includes(marker) ? marker : 'auto',
     seriesNames,
     series,
+    showGrid,
+    errorBarStyle,
   }
+  if (fontSize !== null) out.fontSize = fontSize
+  if (xMin !== null) out.xMin = xMin
+  if (xMax !== null) out.xMax = xMax
+  if (yMin !== null) out.yMin = yMin
+  if (yMax !== null) out.yMax = yMax
+  if (errorBarCapsize !== null) out.errorBarCapsize = errorBarCapsize
+  if (errorBarLineWidth !== null) out.errorBarLineWidth = errorBarLineWidth
+  if (errorBarColor) out.errorBarColor = errorBarColor
+  return out
 }
 
 export function apply(ctx) {
@@ -322,25 +344,67 @@ function cleanFigureNumber(value, fallback, min, max) {
   return Math.min(max, Math.max(min, n))
 }
 
+const FIGURE_LAYOUT_KEYS = new Set(['rows', 'cols', 'wspace', 'hspace', 'left', 'right', 'bottom', 'top', 'width', 'height', 'unit', 'fontSize', 'showGrid', 'widthRatios', 'heightRatios'])
+
 function sanitizeFigureLayout(raw) {
-  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  const rows = Math.round(cleanFigureNumber(src.rows, 1, 1, 4))
-  const cols = Math.round(cleanFigureNumber(src.cols, 1, 1, 4))
-  let left = cleanFigureNumber(src.left, 0.10, 0.01, 0.85)
-  let right = cleanFigureNumber(src.right, 0.97, 0.15, 0.99)
-  let bottom = cleanFigureNumber(src.bottom, 0.12, 0.01, 0.85)
-  let top = cleanFigureNumber(src.top, 0.92, 0.15, 0.99)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new PlotError(
+      'invalid_data',
+      '缺少 layout：请提供对象，并包含必填字段 rows、cols（1–4 的正整数）；可选 wspace、hspace、left、right、bottom、top、width、height、unit、fontSize、showGrid、widthRatios、heightRatios',
+    )
+  }
+  const unknown = Object.keys(raw).filter((k) => !FIGURE_LAYOUT_KEYS.has(k))
+  if (unknown.length) {
+    throw new PlotError(
+      'invalid_data',
+      'layout 含有未知字段：' + unknown.join('、') + '。期望字段：rows、cols（必填），以及可选的 wspace、hspace、left、right、bottom、top、width、height、unit、fontSize、showGrid、widthRatios、heightRatios',
+    )
+  }
+  if (raw.rows === undefined || raw.rows === null || raw.rows === ''
+    || raw.cols === undefined || raw.cols === null || raw.cols === '') {
+    throw new PlotError('invalid_data', 'layout 必须提供 rows 与 cols（1–4 的正整数）')
+  }
+  const rowsNum = typeof raw.rows === 'number' ? raw.rows : Number(raw.rows)
+  const colsNum = typeof raw.cols === 'number' ? raw.cols : Number(raw.cols)
+  if (!Number.isFinite(rowsNum) || !Number.isFinite(colsNum)) {
+    throw new PlotError('invalid_data', 'layout.rows 与 layout.cols 必须是有效数字')
+  }
+  const rows = Math.round(cleanFigureNumber(rowsNum, 1, 1, 4))
+  const cols = Math.round(cleanFigureNumber(colsNum, 1, 1, 4))
+  let left = cleanFigureNumber(raw.left, 0.10, 0.01, 0.85)
+  let right = cleanFigureNumber(raw.right, 0.97, 0.15, 0.99)
+  let bottom = cleanFigureNumber(raw.bottom, 0.12, 0.01, 0.85)
+  let top = cleanFigureNumber(raw.top, 0.92, 0.15, 0.99)
   if (right - left < 0.08) right = Math.min(0.99, left + 0.08)
   if (top - bottom < 0.08) top = Math.min(0.99, bottom + 0.08)
-  return {
-    rows, cols,
-    wspace: cleanFigureNumber(src.wspace, 0.28, 0, 1.5),
-    hspace: cleanFigureNumber(src.hspace, 0.32, 0, 1.5),
-    left, right, bottom, top,
-    width: cleanFigureNumber(src.width, 0, 0, 40),
-    height: cleanFigureNumber(src.height, 0, 0, 40),
-    unit: String(src.unit || '').toLowerCase() === 'cm' ? 'cm' : 'in',
+  function sanitizeRatios(value, expected) {
+    if (!Array.isArray(value) || expected <= 0) return null
+    if (value.length !== expected) return null
+    const nums = []
+    for (const item of value) {
+      const n = typeof item === 'number' ? item : Number(item)
+      if (!Number.isFinite(n) || n <= 0) return null
+      nums.push(n)
+    }
+    return nums
   }
+  const fontSize = cleanOptionalNumber(raw.fontSize, 6, 24)
+  const widthRatios = sanitizeRatios(raw.widthRatios, cols)
+  const heightRatios = sanitizeRatios(raw.heightRatios, rows)
+  const out = {
+    rows, cols,
+    wspace: cleanFigureNumber(raw.wspace, 0.28, 0, 1.5),
+    hspace: cleanFigureNumber(raw.hspace, 0.32, 0, 1.5),
+    left, right, bottom, top,
+    width: cleanFigureNumber(raw.width, 0, 0, 40),
+    height: cleanFigureNumber(raw.height, 0, 0, 40),
+    unit: String(raw.unit || '').toLowerCase() === 'cm' ? 'cm' : 'in',
+    showGrid: raw.showGrid === true,
+  }
+  if (fontSize !== null) out.fontSize = fontSize
+  if (widthRatios) out.widthRatios = widthRatios
+  if (heightRatios) out.heightRatios = heightRatios
+  return out
 }
 
 function sanitizeFigureDatasets(raw) {
@@ -457,7 +521,7 @@ async function handleCompose(request) {
       if (!TITLE_POSITIONS.includes(titlePosition)) titlePosition = 'center'
       let legendPosition = cleanCustomText(raw.legendPosition, 24).toLowerCase()
       if (!LEGEND_POSITIONS.includes(legendPosition)) legendPosition = 'auto'
-      panels.push({
+      const panelOut = {
         id: cleanCustomText(raw.id, 64) || ('p' + (pi + 1)),
         row, col, rowSpan, colSpan,
         title: cleanCustomText(raw.title, 120),
@@ -467,7 +531,20 @@ async function handleCompose(request) {
         yLabelRight: cleanCustomText(raw.yLabelRight, 80),
         legendPosition,
         layers,
-      })
+      }
+      const xMin = cleanOptionalNumber(raw.xMin, -1e12, 1e12)
+      const xMax = cleanOptionalNumber(raw.xMax, -1e12, 1e12)
+      const yMinLeft = cleanOptionalNumber(raw.yMinLeft, -1e12, 1e12)
+      const yMaxLeft = cleanOptionalNumber(raw.yMaxLeft, -1e12, 1e12)
+      const yMinRight = cleanOptionalNumber(raw.yMinRight, -1e12, 1e12)
+      const yMaxRight = cleanOptionalNumber(raw.yMaxRight, -1e12, 1e12)
+      if (xMin !== null) panelOut.xMin = xMin
+      if (xMax !== null) panelOut.xMax = xMax
+      if (yMinLeft !== null) panelOut.yMinLeft = yMinLeft
+      if (yMaxLeft !== null) panelOut.yMaxLeft = yMaxLeft
+      if (yMinRight !== null) panelOut.yMinRight = yMinRight
+      if (yMaxRight !== null) panelOut.yMaxRight = yMaxRight
+      panels.push(panelOut)
     }
     let sharedLegendPosition = String(body.sharedLegendPosition || 'bottom').toLowerCase()
     if (!SHARED_LEGEND_POSITIONS.includes(sharedLegendPosition)) sharedLegendPosition = 'bottom'
