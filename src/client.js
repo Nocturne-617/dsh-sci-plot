@@ -7,8 +7,10 @@ const PANEL_ID = 'sci-plot';
 const NS = 'sciPlot';
 const ENV_ROUTE = 'api/sci-plot/env';
 const SETUP_ROUTE = 'api/sci-plot/setup';
+const CLEANUP_ROUTE = 'api/sci-plot/cleanup';
 const PARSE_ROUTE = 'api/sci-plot/parse';
 const RENDER_ROUTE = 'api/sci-plot/render';
+const COMPOSE_ROUTE = 'api/sci-plot/compose';
 const SANDBOX_ROUTE = 'api/sci-plot/sandbox/chat';
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const FILE_ACCEPT = '.csv,.tsv,.txt,.xlsx,.xls,.xlsm';
@@ -29,6 +31,57 @@ const CHART_TYPES = [
 ];
 const CHART_MAP = {};
 for (const c of CHART_TYPES) CHART_MAP[c.id] = c;
+
+const TITLE_POS_OPTIONS = [
+  ['center', 'titlePosCenter'],
+  ['left', 'titlePosLeft'],
+  ['right', 'titlePosRight'],
+];
+const LEGEND_POS_OPTIONS = [
+  ['auto', 'legendAuto'],
+  ['none', 'legendNone'],
+  ['upper right', 'legendUpperRight'],
+  ['upper left', 'legendUpperLeft'],
+  ['lower right', 'legendLowerRight'],
+  ['lower left', 'legendLowerLeft'],
+  ['center right', 'legendCenterRight'],
+  ['center left', 'legendCenterLeft'],
+  ['upper center', 'legendUpperCenter'],
+  ['lower center', 'legendLowerCenter'],
+  ['center', 'legendCenter'],
+];
+const MARKER_OPTIONS = [
+  ['auto', 'markerAuto'],
+  ['none', 'markerNone'],
+  ['o', 'markerO'],
+  ['s', 'markerS'],
+  ['^', 'markerCaret'],
+  ['D', 'markerDiamond'],
+  ['v', 'markerV'],
+  ['*', 'markerStar'],
+  ['P', 'markerPlus'],
+  ['X', 'markerX'],
+  ['h', 'markerHex'],
+  ['p', 'markerPent'],
+];
+const SERIES_PALETTE = [
+  '#0072B2', '#E69F00', '#009E73', '#CC79A7', '#D55E00',
+  '#56B4E9', '#8C564B', '#7F7F7F', '#BCBD22', '#17BECF',
+];
+const SERIES_DEFAULT_MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'X', '*', 'h', 'p'];
+const MARKER_GLYPH = {
+  o: '●', s: '■', '^': '▲', D: '◆', v: '▼', '*': '★',
+  P: '✚', X: '✖', h: '⬢', p: '⬟', none: '—',
+};
+const LINE_STYLE_OPTIONS = [
+  ['', 'lineStyleAuto'],
+  ['solid', 'lineStyleSolid'],
+  ['dashed', 'lineStyleDashed'],
+  ['dotted', 'lineStyleDotted'],
+  ['dashdot', 'lineStyleDashdot'],
+];
+const DASH_ARRAY = { solid: '', dashed: '6 4', dotted: '1.5 4', dashdot: '7 3 1.5 3' };
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 const zh = {
   panel: '科研绘图',
@@ -56,6 +109,79 @@ const zh = {
   groupColumn: '分组列',
   groupNone: '不分组（每个数值列一组）',
   yColumns: '数值列（可多选）',
+  customizeTitle: '标注与样式',
+  customTitle: '图名',
+  customTitlePlaceholder: '留空则不显示图名',
+  customTitlePos: '图名位置',
+  titlePosCenter: '顶部居中',
+  titlePosLeft: '顶部左对齐',
+  titlePosRight: '顶部右对齐',
+  customXLabel: '横轴名称',
+  customYLabel: '纵轴名称',
+  customXPlaceholder: '留空：使用横轴列名',
+  customYPlaceholder: '留空：使用默认纵轴名称',
+  customLegend: '图例位置',
+  legendAuto: '自动（多系列时显示）',
+  legendNone: '不显示',
+  legendUpperRight: '右上',
+  legendUpperLeft: '左上',
+  legendLowerRight: '右下',
+  legendLowerLeft: '左下',
+  legendCenterRight: '右侧居中',
+  legendCenterLeft: '左侧居中',
+  legendUpperCenter: '上方居中',
+  legendLowerCenter: '下方居中',
+  legendCenter: '居中',
+  customMarker: '数据点 Marker',
+  markerAuto: '自动（按系列轮换）',
+  markerNone: '无',
+  markerO: '圆点 ●',
+  markerS: '方块 ■',
+  markerCaret: '三角形 ▲',
+  markerDiamond: '菱形 ◆',
+  markerV: '下三角 ▼',
+  markerStar: '星形 ★',
+  markerPlus: '十字 ✚',
+  markerX: '叉形 ✖',
+  markerHex: '六边形 ⬢',
+  markerPent: '五边形 ⬟',
+  seriesNamesTitle: '逐系列样式',
+  seriesNamesHint: '留空则使用原列名；改名后用于图例与系列标注。',
+  seriesNamePlaceholder: '显示名称（留空原名：{name}）',
+  seriesStyleTitle: '逐系列样式',
+  seriesStyleCount: '{total} 个系列 · {custom} 个已自定义',
+  seriesStyleHint: '每个系列默认使用自动配色与样式，按需展开单独调整；留空即自动。',
+  seriesEdit: '编辑',
+  seriesCollapse: '收起',
+  seriesExpandAll: '全部展开',
+  seriesCollapseAll: '全部收起',
+  seriesResetAll: '全部恢复自动',
+  seriesReset: '恢复自动',
+  seriesCustomTag: '已自定义',
+  seriesAuto: '自动',
+  seriesAutoColor: '自动配色',
+  seriesColor: '颜色',
+  seriesLineWidth: '线宽',
+  seriesLineStyle: '线型',
+  lineStyleAuto: '自动（实线）',
+  lineStyleSolid: '实线 ━━━',
+  lineStyleDashed: '虚线 ┅┅┅',
+  lineStyleDotted: '点线 ·····',
+  lineStyleDashdot: '点划线 ━·━·',
+  seriesMarker: 'Marker',
+  seriesMarkerAuto: '自动（跟随全局）',
+  seriesMarkerSize: 'Marker 大小',
+  seriesPointSize: '点大小',
+  seriesAlpha: '透明度',
+  seriesFillAlpha: '填充透明度',
+  seriesEdgeColor: '边框颜色',
+  seriesEdgeWidth: '边框粗细',
+  seriesCopy: '复制样式到',
+  seriesCopyAll: '全部其他系列',
+  seriesCopyBtn: '复制',
+  seriesMore: '更多样式',
+  seriesSummaryAuto: '自动',
+  seriesBoxNote: '箱线图 / 小提琴图当前支持逐系列配色。',
   histYHint: '选择要展示分布的数值列，可多选。',
   heatmapHint: '将使用表中全部数值列，计算两两之间的 Pearson 相关系数。',
   noNumericHint: '未识别到数值列：可先填写数字，或手动勾选包含数字的列。',
@@ -84,6 +210,20 @@ const zh = {
   envHintLine1: '插件会优先使用 DSH 内置 Python，在插件目录创建独立虚拟环境并安装 matplotlib / seaborn（首次约需联网下载几十 MB，不改动系统 Python）。安装失败时也可在命令行手动执行：',
   envInstallNote: '安装期间请保持网络畅通；完成后即可直接生成图形。',
   dismiss: '关闭',
+  cleanupTitle: '环境与数据',
+  cleanupNote: '插件创建的 Python 虚拟环境、依赖缓存和临时文件保存在：',
+  cleanupBtn: '清理运行环境…',
+  cleanupConfirm: '确认清理',
+  cleanupCancel: '取消',
+  cleanupConfirmNote: '将删除该目录中的全部内容，不会影响 DSH 或其他插件。卸载插件前请先清理；清理后如继续绘图会重新安装依赖。',
+  cleanupBusy: '正在清理…',
+  cleanupDone: '已清理运行环境（释放 {size}）。现在可以卸载插件了。',
+  cleanupNothing: '没有需要清理的运行数据。',
+  cleanupRunning: '环境正在安装中，请等待安装结束后再清理。',
+  cleanupFailed: '清理失败：',
+  envProbeLabel: '下载源测速：',
+  envProbeFastest: '（最快）',
+  envProbeFail: '不可用',
   chartLine: '折线图',
   chartScatter: '散点图',
   chartBar: '柱状图',
@@ -169,6 +309,95 @@ const zh = {
   sandboxNeedEnv: '绘图环境尚未就绪，安装完成后可使用模型脚本绘图。',
   sandboxDataLine: '当前数据：{name} · {rows} 行 × {cols} 列',
   savePngShort: '保存 PNG',
+  tabCompose: '整图编排',
+  composeTitle: '整图画布（多数据源 · 多子图 · 双 Y 轴）',
+  composeDataSources: '数据源库',
+  composeNoData: '还没有数据源，请先点击顶部「导入 CSV / Excel」或「新建空表格」；可连续导入多个文件。',
+  composeRenameHint: '数据源名称（用于图例前缀）',
+  composeRemoveDataset: '移除数据源',
+  composeLayout: '画布布局与导出',
+  composeRows: '网格行数',
+  composeCols: '网格列数',
+  composeWidth: '画布宽度',
+  composeHeight: '画布高度',
+  composeUnit: '单位',
+  unitIn: '英寸',
+  unitCm: '厘米',
+  composeAutoPlaceholder: '留空自动',
+  composeWspace: '横向间距 (wspace)',
+  composeHspace: '纵向间距 (hspace)',
+  composeMargins: '四周边距（0–1 相对比例）',
+  composeMarginLeft: '左边距',
+  composeMarginRight: '右边距',
+  composeMarginBottom: '下边距',
+  composeMarginTop: '上边距',
+  composeDpi: '导出 DPI',
+  composeSharedLegend: '整图共享图例',
+  composeSharedPos: '共享图例位置',
+  composePosBottom: '底部',
+  composePosTop: '顶部',
+  composePosRight: '右侧',
+  composePanelLabels: '显示子图编号 (a)(b)…',
+  composePanels: '子图列表',
+  composeAddPanel: '＋ 添加子图',
+  composeRemovePanel: '删除当前子图',
+  composePanelShort: '子图 {n}',
+  composePosition: '网格位置（从 0 开始）',
+  composeRow: '起始行',
+  composeCol: '起始列',
+  composeRowSpan: '跨行数',
+  composeColSpan: '跨列数',
+  composeTitleField: '子图标题',
+  composeTitlePos: '标题位置',
+  composeXLabel: '横轴名称',
+  composeYLabelLeft: '左侧 Y 轴名称',
+  composeYLabelRight: '右侧 Y 轴名称',
+  composeLegendPos: '子图图例位置',
+  composeLayers: '数据图层（同一子图可叠加多个数据源/图型）',
+  composeAddLayer: '＋ 添加图层',
+  composeRemoveLayer: '移除图层',
+  composeLayerShort: '图层 {n}',
+  composeDataset: '数据源',
+  composeChart: '图型',
+  composeAxis: '所属 Y 轴',
+  composeAxisLeft: '左轴',
+  composeAxisRight: '右轴',
+  composeLayerName: '图层备注（仅界面显示）',
+  composeSelection: '数据选区',
+  composeMapping: '数据映射',
+  composeStyle: '系列样式',
+  composeSeriesLabel: '显示名',
+  composeColor: '颜色',
+  composeMarker: 'Marker',
+  composeEdgeColor: '边框色',
+  composeEdgeWidth: '边框宽度',
+  composeNoSeries: '当前没有可设置的系列。',
+  composeRender: '生成整图',
+  composeRendering: '正在生成整图…',
+  composeHint: '提示：多个图层叠在同一子图时，折线/散点/柱状/面积可共用左轴或右轴；箱线/小提琴/直方图/热力图需单独占用子图。',
+  composeNoDataset: '请先在上方选择数据源',
+  composeErrNeedData: '请先导入至少一个有效数据源。',
+  composeErrLayerDataset: '有图层尚未选择数据源，或引用的数据源已被移除。',
+  composeErrY: '图层「{name}」至少需要一个数值列（或启用纵轴生成数列）。',
+  composeErrSeq: '图层「{name}」的生成数列参数无效：{msg}',
+  composeStandaloneConflict: '箱线图/小提琴图/直方图/热力图不能与其他图层叠加，请先移除该子图的其他图层。',
+  composeClose: '关闭',
+  composeResultMeta: '{panels} 个子图 · {layers} 个图层 · {dpi} dpi · 用时 {sec} 秒',
+  selectionMode: '选择方式',
+  rowStart: '起始行',
+  rowEnd: '结束行',
+  colStart: '起始列',
+  colEnd: '结束列',
+  noNumericCols: '选区内没有数值列',
+  styleAuto: '自动',
+  lineStyleLabel: '线型',
+  styleAlpha: '透明度',
+  markerSize: 'Marker 大小',
+  lineWidth: '线宽',
+  fillAlpha: '填充透明度',
+  titleCenter: '居中',
+  titleLeft: '左对齐',
+  titleRight: '右对齐',
 };
 
 const en = {
@@ -197,6 +426,79 @@ const en = {
   groupColumn: 'Group column',
   groupNone: 'No grouping (each numeric column is a group)',
   yColumns: 'Numeric columns (multi-select)',
+  customizeTitle: 'Labels & style',
+  customTitle: 'Title',
+  customTitlePlaceholder: 'Leave blank for no title',
+  customTitlePos: 'Title position',
+  titlePosCenter: 'Top center',
+  titlePosLeft: 'Top left',
+  titlePosRight: 'Top right',
+  customXLabel: 'X-axis label',
+  customYLabel: 'Y-axis label',
+  customXPlaceholder: 'Blank: use the X column name',
+  customYPlaceholder: 'Blank: use default Y label',
+  customLegend: 'Legend position',
+  legendAuto: 'Auto (show for multiple series)',
+  legendNone: 'Hide',
+  legendUpperRight: 'Upper right',
+  legendUpperLeft: 'Upper left',
+  legendLowerRight: 'Lower right',
+  legendLowerLeft: 'Lower left',
+  legendCenterRight: 'Center right',
+  legendCenterLeft: 'Center left',
+  legendUpperCenter: 'Upper center',
+  legendLowerCenter: 'Lower center',
+  legendCenter: 'Center',
+  customMarker: 'Point marker',
+  markerAuto: 'Auto (cycle by series)',
+  markerNone: 'None',
+  markerO: 'Circle ●',
+  markerS: 'Square ■',
+  markerCaret: 'Triangle ▲',
+  markerDiamond: 'Diamond ◆',
+  markerV: 'Down triangle ▼',
+  markerStar: 'Star ★',
+  markerPlus: 'Plus ✚',
+  markerX: 'X ✖',
+  markerHex: 'Hexagon ⬢',
+  markerPent: 'Pentagon ⬟',
+  seriesNamesTitle: 'Per-series style',
+  seriesNamesHint: 'Leave blank to keep the original column name; renames are used in legends and series labels.',
+  seriesNamePlaceholder: 'Display name (blank: {name})',
+  seriesStyleTitle: 'Per-series style',
+  seriesStyleCount: '{total} series · {custom} customized',
+  seriesStyleHint: 'Each series uses automatic colors/styles by default. Expand one to customize; blank means auto.',
+  seriesEdit: 'Edit',
+  seriesCollapse: 'Collapse',
+  seriesExpandAll: 'Expand all',
+  seriesCollapseAll: 'Collapse all',
+  seriesResetAll: 'Reset all to auto',
+  seriesReset: 'Reset to auto',
+  seriesCustomTag: 'customized',
+  seriesAuto: 'Auto',
+  seriesAutoColor: 'Auto color',
+  seriesColor: 'Color',
+  seriesLineWidth: 'Line width',
+  seriesLineStyle: 'Line style',
+  lineStyleAuto: 'Auto (solid)',
+  lineStyleSolid: 'Solid ━━━',
+  lineStyleDashed: 'Dashed ┅┅┅',
+  lineStyleDotted: 'Dotted ·····',
+  lineStyleDashdot: 'Dash-dot ━·━·',
+  seriesMarker: 'Marker',
+  seriesMarkerAuto: 'Auto (follow global)',
+  seriesMarkerSize: 'Marker size',
+  seriesPointSize: 'Point size',
+  seriesAlpha: 'Opacity',
+  seriesFillAlpha: 'Fill opacity',
+  seriesEdgeColor: 'Edge color',
+  seriesEdgeWidth: 'Edge width',
+  seriesCopy: 'Copy style to',
+  seriesCopyAll: 'All other series',
+  seriesCopyBtn: 'Copy',
+  seriesMore: 'More style',
+  seriesSummaryAuto: 'auto',
+  seriesBoxNote: 'Per-series color is supported for box / violin charts.',
   histYHint: 'Select numeric columns whose distributions to show.',
   heatmapHint: 'Uses all numeric columns in the table and computes pairwise Pearson correlations.',
   noNumericHint: 'No numeric column detected: enter numbers first, or manually tick columns that contain numbers.',
@@ -225,6 +527,20 @@ const en = {
   envHintLine1: 'The plugin creates a dedicated virtual environment inside its own folder, preferring the Python runtime bundled with DSH, and installs matplotlib / seaborn (a few tens of MB on first run; system Python is never touched). If automatic setup fails, you can also run manually:',
   envInstallNote: 'Keep the network connected during installation; rendering works right after it finishes.',
   dismiss: 'Dismiss',
+  cleanupTitle: 'Environment & data',
+  cleanupNote: 'The plugin stores its Python virtual environment, dependency caches and temporary files in:',
+  cleanupBtn: 'Clean runtime data…',
+  cleanupConfirm: 'Confirm cleanup',
+  cleanupCancel: 'Cancel',
+  cleanupConfirmNote: 'This deletes everything in that folder, without touching DSH or other plugins. Clean before uninstalling; plotting again afterwards will reinstall the dependencies.',
+  cleanupBusy: 'Cleaning…',
+  cleanupDone: 'Runtime data cleaned ({size} freed). You can now uninstall the plugin.',
+  cleanupNothing: 'There is no runtime data to clean.',
+  cleanupRunning: 'Environment setup is still running; wait for it to finish before cleaning.',
+  cleanupFailed: 'Cleanup failed: ',
+  envProbeLabel: 'Source speed test: ',
+  envProbeFastest: ' (fastest)',
+  envProbeFail: 'unavailable',
   chartLine: 'Line',
   chartScatter: 'Scatter',
   chartBar: 'Bar',
@@ -312,6 +628,57 @@ const en = {
   savePngShort: 'Save PNG',
 };
 
+Object.assign(en, {
+  tabCompose: 'Figure composer',
+  composeTitle: 'Figure canvas (multi-source · multi-panel · dual Y)',
+  composeDataSources: 'Data sources',
+  composeNoData: 'No dataset yet. Import CSV / Excel or create an empty table above; multiple files can be appended.',
+  composeRenameHint: 'Dataset name (used as legend prefix)',
+  composeRemoveDataset: 'Remove dataset',
+  composeLayout: 'Canvas layout & export',
+  composeRows: 'Grid rows', composeCols: 'Grid columns',
+  composeWidth: 'Canvas width', composeHeight: 'Canvas height',
+  composeUnit: 'Unit', unitIn: 'inch', unitCm: 'cm',
+  composeAutoPlaceholder: 'auto',
+  composeWspace: 'Horizontal gap (wspace)', composeHspace: 'Vertical gap (hspace)',
+  composeMargins: 'Margins (0–1 fraction)',
+  composeMarginLeft: 'Left', composeMarginRight: 'Right', composeMarginBottom: 'Bottom', composeMarginTop: 'Top',
+  composeDpi: 'Export DPI',
+  composeSharedLegend: 'Shared figure legend', composeSharedPos: 'Shared legend position',
+  composePosBottom: 'Bottom', composePosTop: 'Top', composePosRight: 'Right',
+  composePanelLabels: 'Show panel labels (a)(b)…',
+  composePanels: 'Panels', composeAddPanel: '+ Add panel', composeRemovePanel: 'Remove current panel',
+  composePanelShort: 'Panel {n}',
+  composePosition: 'Grid position (0-based)',
+  composeRow: 'Row', composeCol: 'Column', composeRowSpan: 'Row span', composeColSpan: 'Column span',
+  composeTitleField: 'Panel title', composeTitlePos: 'Title position',
+  composeXLabel: 'X axis label', composeYLabelLeft: 'Left Y label', composeYLabelRight: 'Right Y label',
+  composeLegendPos: 'Panel legend position',
+  composeLayers: 'Data layers (overlay multiple datasets / chart types in one panel)',
+  composeAddLayer: '+ Add layer', composeRemoveLayer: 'Remove layer',
+  composeLayerShort: 'Layer {n}',
+  composeDataset: 'Dataset', composeChart: 'Chart type', composeAxis: 'Y axis side',
+  composeAxisLeft: 'Left axis', composeAxisRight: 'Right axis',
+  composeLayerName: 'Layer note (UI only)',
+  composeSelection: 'Data selection', composeMapping: 'Data mapping', composeStyle: 'Series style',
+  composeSeriesLabel: 'Display label', composeColor: 'Color', composeMarker: 'Marker', composeEdgeColor: 'Edge color', composeEdgeWidth: 'Edge width',
+  composeNoSeries: 'No series available.',
+  composeRender: 'Generate figure', composeRendering: 'Generating figure…',
+  composeHint: 'Tip: line/scatter/bar/area layers can share a panel on the left or right Y axis; box/violin/hist/heatmap must be a standalone panel.',
+  composeNoDataset: 'Select a data source first',
+  composeErrNeedData: 'Import at least one valid dataset first.',
+  composeErrLayerDataset: 'A layer has no dataset selected or references a removed dataset.',
+  composeErrY: 'Layer "{name}" needs at least one numeric column (or a Y sequence).',
+  composeErrSeq: 'Layer "{name}" has invalid sequence settings: {msg}',
+  composeStandaloneConflict: 'Box/violin/histogram/heatmap cannot be overlaid with other layers; remove the other layers first.',
+  composeResultMeta: '{panels} panels · {layers} layers · {dpi} dpi · {sec}s',
+  selectionMode: 'Selection mode', rowStart: 'Start row', rowEnd: 'End row', colStart: 'Start col', colEnd: 'End col',
+  noNumericCols: 'No numeric column in selection',
+  styleAuto: 'Auto', lineStyleLabel: 'Line style', styleAlpha: 'Opacity',
+  markerSize: 'Marker size', lineWidth: 'Line width', fillAlpha: 'Fill opacity',
+  titleCenter: 'Center', titleLeft: 'Left', titleRight: 'Right',
+});
+
 // 面板样式抽成常量，视觉核对脚本可以直接复用同一份 CSS
 export const PANEL_CSS = [
   '.sp-root{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}',
@@ -372,6 +739,44 @@ export const PANEL_CSS = [
   '.sp-chart-tile:hover{background:var(--dsw-alias-interactive-bg-hover)}',
   '.sp-chart-tile.is-active{border-color:#1D4E89;background:rgba(29,78,137,.14);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:inset 0 0 0 1px #1D4E89}',
   '.sp-chart-desc{font-size:12.5px;color:var(--dsw-alias-label-secondary);line-height:1.6}',
+  '.sp-domain{margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);font-weight:500;font-size:11.5px}',
+  '.sp-custom-grid{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2)}',
+  '.sp-custom-row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}',
+  '.sp-custom-field{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dsw-alias-label-secondary)}',
+  '.sp-text-input{font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);min-width:150px;box-sizing:border-box}',
+  '.sp-text-input::placeholder{color:var(--dsw-alias-label-secondary);opacity:.72}',
+  '.sp-series-names{display:flex;flex-direction:column;gap:6px;flex:1;min-width:220px}',
+  '.sp-series-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px}',
+  '.sp-series-orig{min-width:110px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}',
+  '.sp-series-block{display:flex;flex-direction:column;gap:8px;margin-top:4px}',
+  '.sp-series-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}',
+  '.sp-series-toolbar-title{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;font-weight:600}',
+  '.sp-series-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}',
+  '.sp-list{display:flex;flex-direction:column;gap:7px}',
+  '.sp-series-card{border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}',
+  '.sp-series-card.is-open{border-color:rgba(29,78,137,.45)}',
+  '.sp-series-head{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:7px 9px}',
+  '.sp-series-preview{flex:none;display:inline-flex;align-items:center;justify-content:center}',
+  '.sp-series-key{font-size:12.5px;font-weight:600;min-width:72px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.sp-series-name{min-width:110px;flex:1 1 120px;max-width:210px;padding:4px 7px}',
+  '.sp-series-summary{font-size:11.5px;color:var(--dsw-alias-label-secondary);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;flex:1 1 150px}',
+  '.sp-series-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}',
+  '.sp-series-panel{border-top:1px dashed var(--dsw-alias-border-l2);padding:9px;display:flex;flex-direction:column;gap:9px}',
+  '.sp-style-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 12px;align-items:start}',
+  '.sp-style-field{display:flex;flex-direction:column;gap:4px;font-size:12px;min-width:0}',
+  '.sp-style-label{color:var(--dsw-alias-label-secondary);font-weight:500}',
+  '.sp-style-control{display:flex;flex-wrap:wrap;gap:6px;align-items:center}',
+  '.sp-color-swatches{display:flex;flex-wrap:wrap;gap:4px;align-items:center}',
+  '.sp-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;box-sizing:border-box}',
+  '.sp-swatch.is-on{border-color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--dsw-alias-bg-layer-1) inset}',
+  '.sp-color-picker{width:26px;height:24px;padding:0;border:1px solid var(--dsw-alias-border-l3);border-radius:6px;background:transparent;cursor:pointer}',
+  '.sp-color-hex{min-width:0;width:82px;font-size:11.5px;padding:4px 6px}',
+  '.sp-number-row{display:flex;gap:6px;align-items:center}',
+  '.sp-range{flex:1;min-width:60px;max-width:120px;accent-color:#1D4E89;margin:0}',
+  '.sp-num-sm{width:66px;min-width:0;padding:4px 6px;font-size:11.5px;text-align:center}',
+  '.sp-btn-xs{font-size:11.5px;padding:3px 8px;border-radius:6px}',
+  '.sp-series-foot{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l2)}',
+  '.sp-copy-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--dsw-alias-label-secondary)}',
   '.sp-mapping{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2)}',
   '.sp-field{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
   '.sp-field-label{font-size:12.5px;font-weight:600;min-width:96px;color:var(--dsw-alias-label-primary)}',
@@ -388,6 +793,10 @@ export const PANEL_CSS = [
   '.sp-figure{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:#fff;padding:10px;display:flex;justify-content:center;overflow:auto}',
   '.sp-figure img{display:block;max-width:100%;height:auto;max-height:560px;border-radius:4px}',
   '.sp-imgnote{font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.6}',
+  '.sp-cleanup{margin-top:14px;padding:10px 12px;border-radius:10px;border:1px dashed var(--dsw-alias-border-l1);font-size:12px;line-height:1.7;display:flex;flex-direction:column;gap:6px}',
+  '.sp-cleanup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
+  '.sp-cleanup-path{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-all;color:var(--dsw-alias-label-primary)}',
+  '.sp-cleanup-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
   '.sp-downloads{display:flex;flex-wrap:wrap;gap:8px}',
   '.sp-notes{font-size:12.5px;line-height:1.65;color:var(--dsw-alias-label-secondary)}',
   '.sp-warns{margin:0;padding-left:18px;font-size:12.5px;line-height:1.65;color:var(--dsw-alias-state-warn-primary,#c47a2c)}',
@@ -439,6 +848,39 @@ export const PANEL_CSS = [
   '.sp-code{margin:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;padding:8px;border-radius:7px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}',
   '.sp-details{font-size:12px}',
   '.sp-details summary{cursor:pointer;color:var(--dsw-alias-label-secondary);margin-bottom:5px}',
+  '.sp-source-bar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}',
+  '.sp-source-chip{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--dsw-alias-border-l3);border-radius:8px;padding:2px 3px;background:var(--dsw-alias-bg-layer-2);max-width:240px}',
+  '.sp-source-chip.is-active{border-color:#1D4E89;background:rgba(29,78,137,.12)}',
+  '.sp-source-pick{border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;padding:3px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}',
+  '.sp-source-x{border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:14px;line-height:1;padding:2px 5px}',
+  '.sp-source-x:disabled{opacity:.3;cursor:not-allowed}',
+  '.sp-source-rename{display:flex;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap}',
+  '.sp-source-name-input{max-width:280px;font-size:12px;padding:4px 7px}',
+  '.sp-composer{display:flex;flex-direction:column;gap:12px}',
+  '.sp-composer-empty{display:flex;flex-direction:column;gap:10px;padding:10px 0}',
+  '.sp-composer-sources{display:flex;flex-direction:column;gap:6px}',
+  '.sp-compose-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+  '.sp-compose-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px 12px;margin:6px 0}',
+  '.sp-compose-grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 10px;margin:6px 0}',
+  '.sp-compose-grid-5{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px 8px;margin:6px 0}',
+  '.sp-compact-field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dsw-alias-label-secondary);min-width:0}',
+  '.sp-compact-field .sp-text-input,.sp-compact-field .sp-select{width:100%;box-sizing:border-box}',
+  '.sp-compact-sub{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);margin:8px 0 2px}',
+  '.sp-compose-checks{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:8px}',
+  '.sp-compose-toolbar{display:flex;gap:6px;flex-wrap:wrap}',
+  '.sp-panel-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}',
+  '.sp-subtab{border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border-radius:8px;padding:5px 9px;font:inherit;font-size:12px;cursor:pointer}',
+  '.sp-subtab.is-active{border-color:#1D4E89;background:rgba(29,78,137,.14);font-weight:600}',
+  '.sp-chip-row{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0}',
+  '.sp-seq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin:8px 0}',
+  '.sp-compose-series-row{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:8px 10px;margin:6px 0;background:var(--dsw-alias-bg-layer-2);display:flex;flex-direction:column;gap:7px}',
+  '.sp-compose-series-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+  '.sp-compose-series-head .sp-text-input{max-width:220px;font-size:12px;padding:4px 7px}',
+  '.sp-compose-swatch{width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.15);flex:none}',
+  '.sp-compose-style-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:7px 9px}',
+  '.sp-inline-color{display:flex;align-items:center;gap:4px}',
+  '.sp-inline-color input[type=color]{width:30px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l3);border-radius:5px;background:transparent;cursor:pointer}',
+  '.sp-btn-sm{font-size:12px;padding:4px 8px}',
 ].join('');
 
 function useStyles() {
@@ -620,6 +1062,355 @@ function defaultSelection() {
 
 function blankSequence() {
   return { enabled: false, kind: 'arithmetic', start: '0', param: '1' };
+}
+
+function blankCustom() {
+  return {
+    xLabel: '', yLabel: '', title: '', titlePosition: 'center',
+    legendPosition: 'auto', marker: 'auto', series: {},
+  };
+}
+
+function isNumericText(s) {
+  const t = cellText(s).trim();
+  if (t === '') return false;
+  return NUMBER_RE.test(t);
+}
+
+// 与 Worker 的 transform_rows 保持一致的按行系列名推导
+function deriveRowLabels(data, selEff, scopedCols) {
+  const rows = data.rows.slice(selEff.rowStart - 1, selEff.rowEnd);
+  let labelCol = -1;
+  if (scopedCols.length) {
+    for (const row of rows) {
+      const s = cellText(row[selEff.colStart - 1]).trim();
+      if (s === '') continue;
+      if (!isNumericText(s)) { labelCol = selEff.colStart - 1; break; }
+    }
+  }
+  const used = new Set();
+  const labels = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    let base = '';
+    if (labelCol >= 0) base = cellText(row[labelCol]).trim();
+    if (!base) base = '第' + (selEff.rowStart + i) + '行';
+    let name = base;
+    let k = 2;
+    while (used.has(name)) { name = base + '(' + k + ')'; k++; }
+    used.add(name);
+    labels.push(name);
+  }
+  return labels;
+}
+
+function uniqueSyntheticName(existing) {
+  const set = new Set(existing.map((c) => String(c)));
+  let name = '生成数列';
+  let k = 2;
+  while (set.has(name)) { name = '生成数列_' + k; k++; }
+  return name;
+}
+
+function seriesKeysFor({ data, selEff, scopedCols, chartType, yColumns, useSeqY }) {
+  if (!data || !selEff || chartType === 'heatmap') return [];
+  const rowsMode = selEff.orientation === 'rows';
+  if (rowsMode) {
+    const labels = deriveRowLabels(data, selEff, scopedCols);
+    if (useSeqY) {
+      if (chartType === 'box' || chartType === 'violin') return [uniqueSyntheticName(['分组', '数值'])];
+      if (chartType === 'hist') return [uniqueSyntheticName(labels)];
+      const xName = labels.includes('列名') ? '列名_' : '列名';
+      return [uniqueSyntheticName([xName].concat(labels))];
+    }
+    if (chartType === 'box' || chartType === 'violin') return ['数值'];
+    return labels;
+  }
+  if (useSeqY) return [uniqueSyntheticName(scopedCols)];
+  return yColumns.filter((c) => scopedCols.includes(c));
+}
+
+let composeUid = 0;
+function composeId(prefix) {
+  composeUid += 1;
+  return prefix + Date.now().toString(36) + composeUid;
+}
+
+function blankComposeLayer(datasetId, chartType = 'line') {
+  return {
+    id: composeId('l'),
+    datasetId: datasetId || '',
+    chartType,
+    selection: defaultSelection(),
+    seqX: blankSequence(),
+    seqY: blankSequence(),
+    mapping: { xColumn: '', yColumns: [], groupColumn: '' },
+    mappingTouched: false,
+    axis: 'left',
+    custom: blankCustom(),
+    note: '',
+  };
+}
+
+function blankComposePanel(datasetId, idx = 0, row = 0, col = 0) {
+  return {
+    id: composeId('p'),
+    row, col, rowSpan: 1, colSpan: 1,
+    title: '', titlePosition: 'center',
+    xLabel: '', yLabelLeft: '', yLabelRight: '',
+    legendPosition: 'auto',
+    layers: [blankComposeLayer(datasetId)],
+    activeLayer: 0,
+  };
+}
+
+function blankComposeState(datasetId) {
+  return {
+    layout: {
+      rows: 1, cols: 1,
+      wspace: '0.28', hspace: '0.32',
+      left: '0.10', right: '0.97', bottom: '0.12', top: '0.92',
+      width: '', height: '', unit: 'in',
+    },
+    dpi: '300',
+    sharedLegend: false,
+    sharedLegendPosition: 'bottom',
+    panelLabels: false,
+    panels: [blankComposePanel(datasetId, 0, 0, 0)],
+    activePanel: 0,
+  };
+}
+
+function clampPanelToGrid(panel, rows, cols) {
+  const row = Math.max(0, Math.min(rows - 1, Number(panel.row) || 0));
+  const col = Math.max(0, Math.min(cols - 1, Number(panel.col) || 0));
+  const rowSpan = Math.max(1, Math.min(rows - row, Number(panel.rowSpan) || 1));
+  const colSpan = Math.max(1, Math.min(cols - col, Number(panel.colSpan) || 1));
+  return { ...panel, row, col, rowSpan, colSpan };
+}
+
+function layerMappingFor(layer, dataset) {
+  if (!dataset) return layer.mapping;
+  if (layer.mappingTouched) return layer.mapping;
+  const types = columnTypesOf(dataset.columns, dataset.rows);
+  return defaultMapping(dataset.columns, types);
+}
+
+function composeSeriesKeys(layer, dataset, t) {
+  if (!dataset || !layer) return [];
+  const types = columnTypesOf(dataset.columns, dataset.rows);
+  const selEff = effectiveSelection(layer.selection, dataset.rows.length, dataset.columns.length);
+  const scoped = [];
+  for (let i = selEff.colStart - 1; i < selEff.colEnd; i++) {
+    scoped.push({ name: dataset.columns[i], type: types[i] });
+  }
+  const scopedCols = scoped.map((s) => s.name);
+  const rowsMode = selEff.orientation === 'rows';
+  const allowSeqY = layer.chartType !== 'heatmap' && !(rowsMode && (layer.chartType === 'box' || layer.chartType === 'violin'));
+  const useSeqY = allowSeqY && layer.seqY && layer.seqY.enabled;
+  const mapping = layerMappingFor(layer, dataset);
+  const yColumns = useSeqY ? [] : mapping.yColumns.filter((c) => scopedCols.includes(c));
+  return seriesKeysFor({ data: dataset, selEff, scopedCols, chartType: layer.chartType, yColumns, useSeqY });
+}
+
+function buildComposeLayerPayload(layer, datasets, pi, li, t) {
+  const dataset = datasets.find((d) => d.id === layer.datasetId);
+  const layerName = layer.note || t('composeLayerShort', { n: li + 1 });
+  if (!dataset) throw new Error(t('composeErrLayerDataset'));
+  const types = columnTypesOf(dataset.columns, dataset.rows);
+  const selEff = effectiveSelection(layer.selection, dataset.rows.length, dataset.columns.length);
+  const scopedCols = [];
+  const scopedTypes = {};
+  for (let i = selEff.colStart - 1; i < selEff.colEnd; i++) {
+    scopedCols.push(dataset.columns[i]);
+    scopedTypes[dataset.columns[i]] = types[i];
+  }
+  const rowsMode = selEff.orientation === 'rows';
+  const chartType = layer.chartType;
+  const allowSeqX = SEQ_X_CHARTS.includes(chartType);
+  const allowSeqY = chartType !== 'heatmap' && !(rowsMode && (chartType === 'box' || chartType === 'violin'));
+  const useSeqX = allowSeqX && !!(layer.seqX && layer.seqX.enabled);
+  const useSeqY = allowSeqY && !!(layer.seqY && layer.seqY.enabled);
+  if (useSeqX && useSeqY) throw new Error(t('errSeqBoth'));
+  const sequence = { x: null, y: null };
+  try {
+    if (useSeqX) sequence.x = makeSequencePayload(layer.seqX, t);
+    if (useSeqY) sequence.y = makeSequencePayload(layer.seqY, t);
+  } catch (err) {
+    throw new Error(t('composeErrSeq', { name: layerName, msg: err && err.message ? err.message : String(err) }));
+  }
+  const mapping = layerMappingFor(layer, dataset);
+  let xColumn = null;
+  let yColumns = [];
+  if (chartType === 'heatmap' || rowsMode) {
+    xColumn = null;
+    yColumns = [];
+  } else {
+    if (useSeqY) {
+      yColumns = [];
+    } else {
+      yColumns = [...new Set((mapping.yColumns || []).filter((c) => scopedCols.includes(c)))];
+      if (!yColumns.length) throw new Error(t('composeErrY', { name: layerName }));
+    }
+    if (chartType === 'hist') {
+      xColumn = null;
+    } else if (chartType === 'box' || chartType === 'violin') {
+      xColumn = scopedCols.includes(mapping.groupColumn) && scopedTypes[mapping.groupColumn] !== 'number'
+        ? mapping.groupColumn : null;
+    } else if (useSeqX) {
+      xColumn = null;
+    } else {
+      xColumn = scopedCols.includes(mapping.xColumn) ? mapping.xColumn : (scopedCols[0] || null);
+      if (!xColumn) throw new Error(t('errPickX'));
+    }
+  }
+  const keys = composeSeriesKeys(layer, dataset, t);
+  const seriesPayload = {};
+  for (const key of keys) {
+    const cfg = layer.custom && layer.custom.series && layer.custom.series[key];
+    if (cfg && Object.keys(cfg).length) seriesPayload[key] = cfg;
+  }
+  const customPayload = {
+    xLabel: '', yLabel: '',
+    title: '', titlePosition: 'center', legendPosition: 'none',
+    marker: (chartType === 'line' || chartType === 'scatter') ? (layer.custom.marker || 'auto') : 'auto',
+    series: seriesPayload,
+  };
+  return {
+    chartType,
+    datasetId: dataset.id,
+    datasetName: dataset.name,
+    columns: dataset.columns,
+    rows: dataset.rows,
+    xColumn,
+    yColumns,
+    orientation: selEff.orientation,
+    selection: selectionPayload(layer.selection, dataset.rows.length, dataset.columns.length),
+    sequence,
+    custom: customPayload,
+    axis: (layer.axis === 'right' && ['line', 'scatter', 'bar', 'area'].includes(chartType)) ? 'right' : 'left',
+  };
+}
+
+function resolveSeriesStyle(custom, index, key) {
+  const cfg = (custom.series && custom.series[key]) || {};
+  const fallbackColor = SERIES_PALETTE[index % SERIES_PALETTE.length];
+  const globalMarker = custom.marker && custom.marker !== 'auto' ? custom.marker : 'auto';
+  const rawMarker = cfg.marker || globalMarker;
+  const marker = rawMarker === 'auto'
+    ? SERIES_DEFAULT_MARKERS[index % SERIES_DEFAULT_MARKERS.length]
+    : rawMarker;
+  return {
+    cfg,
+    color: cfg.color || fallbackColor,
+    fallbackColor,
+    lineStyle: cfg.lineStyle || 'solid',
+    lineWidth: cfg.lineWidth != null ? cfg.lineWidth : 1.8,
+    marker,
+    markerSize: cfg.markerSize != null ? cfg.markerSize : null,
+    alpha: cfg.alpha != null ? cfg.alpha : null,
+    fillAlpha: cfg.fillAlpha != null ? cfg.fillAlpha : null,
+    edgeColor: cfg.edgeColor || '',
+    edgeWidth: cfg.edgeWidth != null ? cfg.edgeWidth : null,
+  };
+}
+
+function StyleNumberInput({ label, value, min, max, step, fallback, onChange, dataAttr }) {
+  const num = typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const rangeVal = num === null ? fallback : num;
+  return h('label', { className: 'sp-style-field' },
+    h('span', { className: 'sp-style-label' }, label),
+    h('div', { className: 'sp-number-row' },
+      h('input', {
+        type: 'range', className: 'sp-range', min, max, step, value: rangeVal,
+        'aria-label': label,
+        onChange: (e) => onChange(Number(e.target.value)),
+      }),
+      h('input', {
+        type: 'number', className: 'sp-text-input sp-num-sm', min, max, step,
+        value: num === null ? '' : num, placeholder: String(fallback),
+        'data-style': dataAttr, 'aria-label': label,
+        onChange: (e) => {
+          const s = e.target.value.trim();
+          if (s === '') { onChange(null); return; }
+          const n = Number(s);
+          if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+        },
+      }),
+    ),
+  );
+}
+
+function StyleColorField({ t, label, value, fallback, onChange, dataAttr }) {
+  const val = typeof value === 'string' ? value.trim() : '';
+  const pickerVal = HEX_COLOR_RE.test(val) ? val : (HEX_COLOR_RE.test(fallback) ? fallback : '#0072B2');
+  return h('div', { className: 'sp-style-field' },
+    h('span', { className: 'sp-style-label' }, label),
+    h('div', { className: 'sp-color-swatches' },
+      SERIES_PALETTE.map((c) => h('button', {
+        key: c, type: 'button',
+        className: 'sp-swatch' + (val.toLowerCase() === c.toLowerCase() ? ' is-on' : ''),
+        style: { background: c },
+        title: c, 'aria-label': c,
+        onClick: () => onChange(val.toLowerCase() === c.toLowerCase() ? null : c),
+      })),
+      h('input', {
+        type: 'color', className: 'sp-color-picker', value: pickerVal,
+        'aria-label': t('seriesColor'),
+        onChange: (e) => onChange(e.target.value.toLowerCase()),
+      }),
+      h('input', {
+        type: 'text', className: 'sp-text-input sp-color-hex', maxLength: 7,
+        placeholder: t('seriesAutoColor'), value: val,
+        'data-style': dataAttr, 'aria-label': label,
+        onChange: (e) => {
+          const s = e.target.value.trim();
+          onChange(s === '' ? null : s);
+        },
+      }),
+      h('button', {
+        type: 'button', className: 'sp-btn sp-btn-xs', disabled: !val,
+        onClick: () => onChange(null),
+      }, t('seriesAuto')),
+    ),
+  );
+}
+
+function StyleSelect({ label, value, options, onChange, dataAttr }) {
+  return h('label', { className: 'sp-style-field' },
+    h('span', { className: 'sp-style-label' }, label),
+    h('select', {
+      className: 'sp-select sp-select-sm', value,
+      'data-style': dataAttr, 'aria-label': label,
+      onChange: (e) => onChange(e.target.value),
+    }, options.map(([v, text]) => h('option', { key: v, value: v }, text))),
+  );
+}
+
+function SeriesPreview({ chartType, style, glyph }) {
+  const color = style.color || '#0072B2';
+  const opacity = style.alpha != null ? style.alpha : 1;
+  if (chartType === 'scatter') {
+    const fs = Math.max(7, Math.min(13, style.markerSize || 6.5));
+    return h('svg', { width: 34, height: 18, viewBox: '0 0 34 18', className: 'sp-series-preview', 'aria-hidden': true },
+      h('text', { x: 17, y: 13, textAnchor: 'middle', fontSize: fs, fill: color, opacity }, glyph || '●'),
+    );
+  }
+  if (chartType === 'line' || chartType === 'area') {
+    const sw = Math.max(1, Math.min(3, style.lineWidth || 1.8));
+    return h('svg', { width: 54, height: 18, viewBox: '0 0 54 18', className: 'sp-series-preview', 'aria-hidden': true },
+      h('line', {
+        x1: 2, y1: 9, x2: 52, y2: 9, stroke: color, strokeWidth: sw,
+        strokeDasharray: DASH_ARRAY[style.lineStyle || 'solid'] || undefined, opacity,
+      }),
+      glyph && glyph !== '—' ? h('text', {
+        x: 27, y: 12.5, textAnchor: 'middle', fontSize: 9, fill: color, opacity,
+      }, glyph) : null,
+    );
+  }
+  return h('svg', { width: 34, height: 18, viewBox: '0 0 34 18', className: 'sp-series-preview', 'aria-hidden': true },
+    h('rect', { x: 6, y: 4, width: 22, height: 10, rx: 2, fill: color, opacity }),
+  );
 }
 
 function trimmedNum(v) {
@@ -842,6 +1633,14 @@ function ImageSizeBox({ stats, t }) {
   );
 }
 
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return v + ' B';
+  if (v < 1024 * 1024) return (v / 1024).toFixed(1) + ' KB';
+  if (v < 1024 * 1024 * 1024) return (v / 1024 / 1024).toFixed(1) + ' MB';
+  return (v / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+}
+
 function clipText(s, max) {
   const text = String(s === undefined || s === null ? '' : s);
   return text.length > max ? text.slice(0, max) + '…' : text;
@@ -862,11 +1661,626 @@ function executionFeedback(exec) {
     + '\n请修复后重新输出完整可执行脚本。';
 }
 
+/* ---------------------------- 整图编排 ---------------------------- */
+
+function firstFreeCell(rows, cols, panels) {
+  const used = new Set();
+  for (const p of panels) {
+    const r0 = Math.max(0, Number(p.row) || 0);
+    const c0 = Math.max(0, Number(p.col) || 0);
+    const rs = Math.max(1, Number(p.rowSpan) || 1);
+    const cs = Math.max(1, Number(p.colSpan) || 1);
+    for (let r = r0; r < Math.min(rows, r0 + rs); r++) {
+      for (let c = c0; c < Math.min(cols, c0 + cs); c++) used.add(r + ',' + c);
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!used.has(r + ',' + c)) return { row: r, col: c };
+    }
+  }
+  return null;
+}
+
+function ComposerTab({ t, datasets, busy, error, setError, onPickFile, onNewTable, onRenameDataset, onRemoveDataset }) {
+  const [composer, setComposer] = useState(() => blankComposeState(datasets[0] ? datasets[0].id : ''));
+  const [localError, setLocalError] = useState('');
+  const [rendering, setRendering] = useState(false);
+
+  // 数据源新增/移除后，把空引用或失效引用补成第一个可用数据源
+  useEffect(() => {
+    if (!datasets.length) return;
+    setComposer((c) => {
+      let changed = false;
+      const panels = c.panels.map((p) => {
+        const layers = p.layers.map((l) => {
+          if (l.datasetId && datasets.some((d) => d.id === l.datasetId)) return l;
+          changed = true;
+          const ds = datasets[0];
+          return {
+            ...l,
+            datasetId: ds.id,
+            mappingTouched: false,
+            mapping: defaultMapping(ds.columns, columnTypesOf(ds.columns, ds.rows)),
+          };
+        });
+        return { ...p, layers };
+      });
+      return changed ? { ...c, panels } : c;
+    });
+  }, [datasets]);
+
+  const panelIdx = Math.max(0, Math.min(composer.activePanel, composer.panels.length - 1));
+  const panel = composer.panels[panelIdx];
+  const layerIdx = Math.max(0, Math.min(panel.activeLayer || 0, panel.layers.length - 1));
+  const layer = panel.layers[layerIdx];
+  const dataset = datasets.find((d) => d.id === layer.datasetId) || null;
+  const types = dataset ? columnTypesOf(dataset.columns, dataset.rows) : [];
+  const selEff = dataset ? effectiveSelection(layer.selection, dataset.rows.length, dataset.columns.length) : null;
+  const scoped = [];
+  if (dataset && selEff) {
+    for (let i = selEff.colStart - 1; i < selEff.colEnd; i++) scoped.push({ name: dataset.columns[i], type: types[i] });
+  }
+  const scopedCols = scoped.map((s) => s.name);
+  const mapping = dataset ? layerMappingFor(layer, dataset) : layer.mapping;
+  const rowsMode = !!(selEff && selEff.orientation === 'rows');
+  const allowSeqX = SEQ_X_CHARTS.includes(layer.chartType);
+  const allowSeqY = layer.chartType !== 'heatmap' && !(rowsMode && (layer.chartType === 'box' || layer.chartType === 'violin'));
+  const useSeqX = allowSeqX && !!(layer.seqX && layer.seqX.enabled);
+  const useSeqY = allowSeqY && !!(layer.seqY && layer.seqY.enabled);
+  const numericCols = scoped.filter((s) => s.type === 'number').map((s) => s.name);
+  const effectiveY = useSeqY ? [] : (mapping.yColumns || []).filter((c) => scopedCols.includes(c));
+  let seqLength = 0;
+  if (dataset && selEff) {
+    if (rowsMode) {
+      const firstCol = dataset.columns[selEff.colStart - 1];
+      let numericFirst = false;
+      for (let r = selEff.rowStart - 1; r < selEff.rowEnd; r++) {
+        const v = cellText(dataset.rows[r][selEff.colStart - 1]).trim();
+        if (v !== '' && isNumericText(v)) { numericFirst = true; break; }
+      }
+      seqLength = Math.max(1, scopedCols.length - (numericFirst ? 0 : 1));
+    } else {
+      seqLength = Math.max(0, selEff.rowEnd - selEff.rowStart + 1);
+    }
+  }
+  let seriesKeys = [];
+  try { seriesKeys = dataset ? composeSeriesKeys(layer, dataset, t) : []; } catch { seriesKeys = []; }
+
+  const patchComposer = (updater) => setComposer((c) => updater(c));
+  const patchPanel = (updater) => setComposer((c) => {
+    const idx = Math.max(0, Math.min(c.activePanel, c.panels.length - 1));
+    const panels = c.panels.map((p, i) => (i === idx ? updater(p) : p));
+    return { ...c, panels };
+  });
+  const patchLayer = (updater) => patchPanel((p) => {
+    const idx = Math.max(0, Math.min(p.activeLayer || 0, p.layers.length - 1));
+    return { ...p, layers: p.layers.map((l, i) => (i === idx ? updater(l) : l)) };
+  });
+
+  const setLayout = (patch) => patchComposer((c) => {
+    const layout = { ...c.layout, ...patch };
+    let panels = c.panels;
+    if (patch.rows !== undefined || patch.cols !== undefined) {
+      const rows = Math.max(1, Math.min(4, Number(layout.rows) || 1));
+      const cols = Math.max(1, Math.min(4, Number(layout.cols) || 1));
+      layout.rows = rows;
+      layout.cols = cols;
+      panels = panels.map((p) => clampPanelToGrid(p, rows, cols));
+    }
+    return { ...c, layout, panels };
+  });
+
+  const addPanel = () => {
+    setLocalError('');
+    patchComposer((c) => {
+      let rows = Math.max(1, Math.min(4, Number(c.layout.rows) || 1));
+      let cols = Math.max(1, Math.min(4, Number(c.layout.cols) || 1));
+      let free = firstFreeCell(rows, cols, c.panels);
+      if (!free) {
+        if (cols < 4) cols += 1;
+        else if (rows < 4) rows += 1;
+        free = firstFreeCell(rows, cols, c.panels);
+      }
+      if (!free) { setLocalError('网格已满（最多 4 × 4），请删除子图或调整跨行/跨列。'); return c; }
+      const next = blankComposePanel(datasets[0] ? datasets[0].id : '', c.panels.length, free.row, free.col);
+      return { ...c, layout: { ...c.layout, rows, cols }, panels: c.panels.concat([next]), activePanel: c.panels.length };
+    });
+  };
+
+  const removePanel = () => {
+    patchComposer((c) => {
+      if (c.panels.length <= 1) return c;
+      const idx = Math.max(0, Math.min(c.activePanel, c.panels.length - 1));
+      const panels = c.panels.filter((_, i) => i !== idx);
+      return { ...c, panels, activePanel: Math.max(0, Math.min(idx, panels.length - 1)) };
+    });
+  };
+
+  const addLayer = () => {
+    setLocalError('');
+    patchPanel((p) => {
+      const next = blankComposeLayer(datasets[0] ? datasets[0].id : '');
+      return { ...p, layers: p.layers.concat([next]), activeLayer: p.layers.length };
+    });
+  };
+  const removeLayer = () => {
+    patchPanel((p) => {
+      if (p.layers.length <= 1) return p;
+      const idx = Math.max(0, Math.min(p.activeLayer || 0, p.layers.length - 1));
+      const layers = p.layers.filter((_, i) => i !== idx);
+      return { ...p, layers, activeLayer: Math.max(0, Math.min(idx, layers.length - 1)) };
+    });
+  };
+
+  const changeDataset = (id) => {
+    patchLayer((l) => ({
+      ...l, datasetId: id, selection: defaultSelection(), seqX: blankSequence(), seqY: blankSequence(),
+      mappingTouched: false, mapping: { xColumn: '', yColumns: [], groupColumn: '' }, custom: blankCustom(),
+    }));
+  };
+  const changeChart = (chart) => {
+    setLocalError('');
+    const standalone = ['box', 'violin', 'hist', 'heatmap'].includes(chart);
+    if (standalone && panel.layers.length > 1) { setLocalError(t('composeStandaloneConflict')); return; }
+    patchLayer((l) => ({
+      ...l, chartType: chart, mappingTouched: false,
+      axis: standalone ? 'left' : l.axis,
+      seqY: chart === 'heatmap' ? blankSequence() : l.seqY,
+    }));
+  };
+  const updateSelectionField = (field, value) => {
+    patchLayer((l) => ({
+      ...l,
+      selection: { ...l.selection, [field]: value },
+      mappingTouched: false,
+      mapping: { xColumn: '', yColumns: [], groupColumn: '' },
+    }));
+  };
+  const updateMapping = (patch) => patchLayer((l) => ({
+    ...l, mappingTouched: true, mapping: { ...layerMappingFor(l, dataset), ...patch },
+  }));
+  const toggleY = (col) => {
+    const has = (mapping.yColumns || []).includes(col);
+    updateMapping({ yColumns: has ? (mapping.yColumns || []).filter((c) => c !== col) : (mapping.yColumns || []).concat([col]) });
+  };
+  const setSeq = (axis, cfg) => {
+    patchLayer((l) => axis === 'x'
+      ? { ...l, seqX: cfg, seqY: cfg.enabled ? { ...l.seqY, enabled: false } : l.seqY }
+      : { ...l, seqY: cfg, seqX: cfg.enabled ? { ...l.seqX, enabled: false } : l.seqX });
+  };
+  const updateSeriesCfg = (key, patch) => {
+    patchLayer((l) => {
+      const cur = l.custom || blankCustom();
+      const series = { ...(cur.series || {}) };
+      const prev = { ...(series[key] || {}) };
+      const next = { ...prev, ...patch };
+      if (patch.label === '' || patch.label === undefined) delete next.label;
+      if (patch.color === null) delete next.color;
+      if (patch.edgeColor === null) delete next.edgeColor;
+      for (const k of ['lineWidth', 'markerSize', 'alpha', 'edgeWidth', 'lineStyle', 'marker']) {
+        if (patch[k] === '' || patch[k] === undefined || patch[k] === null) {
+          if (patch[k] === '' || patch[k] === undefined) delete next[k];
+        }
+      }
+      if (Object.keys(next).length) series[key] = next; else delete series[key];
+      return { ...l, custom: { ...cur, series } };
+    });
+  };
+
+  const onRender = async () => {
+    setLocalError('');
+    if (busy) return;
+    if (!datasets.length) { setLocalError(t('composeErrNeedData')); return; }
+    try {
+      const layout = {
+        rows: Math.max(1, Math.min(4, Number(composer.layout.rows) || 1)),
+        cols: Math.max(1, Math.min(4, Number(composer.layout.cols) || 1)),
+        wspace: composer.layout.wspace === '' ? 0.28 : Number(composer.layout.wspace),
+        hspace: composer.layout.hspace === '' ? 0.32 : Number(composer.layout.hspace),
+        left: composer.layout.left === '' ? 0.10 : Number(composer.layout.left),
+        right: composer.layout.right === '' ? 0.97 : Number(composer.layout.right),
+        bottom: composer.layout.bottom === '' ? 0.12 : Number(composer.layout.bottom),
+        top: composer.layout.top === '' ? 0.92 : Number(composer.layout.top),
+        width: composer.layout.width === '' ? 0 : Number(composer.layout.width),
+        height: composer.layout.height === '' ? 0 : Number(composer.layout.height),
+        unit: composer.layout.unit === 'cm' ? 'cm' : 'in',
+      };
+      const panels = composer.panels.map((p, pi) => ({
+        id: p.id,
+        row: Number(p.row) || 0, col: Number(p.col) || 0,
+        rowSpan: Number(p.rowSpan) || 1, colSpan: Number(p.colSpan) || 1,
+        title: p.title || '', titlePosition: p.titlePosition || 'center',
+        xLabel: p.xLabel || '', yLabelLeft: p.yLabelLeft || '', yLabelRight: p.yLabelRight || '',
+        legendPosition: p.legendPosition || 'auto',
+        layers: p.layers.map((l, li) => buildComposeLayerPayload(l, datasets, pi, li, t)),
+      }));
+      const payload = {
+        datasets: datasets.map((d) => ({ id: d.id, name: d.name, columns: d.columns, rows: d.rows })),
+        layout,
+        dpi: composer.dpi === '' ? 300 : Number(composer.dpi),
+        sharedLegend: !!composer.sharedLegend,
+        sharedLegendPosition: composer.sharedLegendPosition || 'bottom',
+        panelLabels: !!composer.panelLabels,
+        panels,
+      };
+      setRendering(true);
+      const { res, json } = await postJson(COMPOSE_ROUTE, payload);
+      if (!res.ok || !json || !json.ok) throw new Error((json && json.message) || ('HTTP ' + res.status));
+      setComposer((c) => ({ ...c, result: json }));
+    } catch (err) {
+      setLocalError(err && err.message ? err.message : String(err));
+    } finally {
+      setRendering(false);
+    }
+  };
+
+  const numField = (label, value, onChange, opts = {}) => h('label', { className: 'sp-compact-field' },
+    h('span', null, label),
+    h('input', {
+      className: 'sp-text-input', type: 'number', min: opts.min, max: opts.max, step: opts.step || 1,
+      value: value === undefined || value === null ? '' : value, placeholder: opts.placeholder || '',
+      onChange: (e) => onChange(e.target.value),
+    }),
+  );
+  const layout = composer.layout;
+  const curSeriesStyle = (key, idx) => resolveSeriesStyle(layer.custom || blankCustom(), idx, key);
+  const markerOptions = MARKER_OPTIONS.filter((m) => !(layer.chartType === 'scatter' && m[0] === 'none'));
+
+  return h('div', { className: 'sp-composer', 'data-composer': '1' },
+    h('section', { className: 'sp-card' },
+      h('div', { className: 'sp-card-head' },
+        h('div', { className: 'sp-card-title' }, t('composeTitle')),
+        h('div', { className: 'sp-card-meta' }, `${datasets.length} 数据源 · ${composer.panels.length} 子图`),
+      ),
+      h('div', { className: 'sp-muted' }, t('composeHint')),
+      !datasets.length ? h('div', { className: 'sp-compose-empty' },
+        h('div', { className: 'sp-muted' }, t('composeNoData')),
+        h('div', { className: 'sp-downloads' },
+          h('button', { className: 'sp-btn sp-btn-primary', onClick: onPickFile, disabled: busy !== '' }, busy === 'parse' ? t('parsing') : t('importFile')),
+          h('button', { className: 'sp-btn', onClick: onNewTable, disabled: busy !== '' }, t('newTable')),
+        ),
+      ) : null,
+      datasets.length ? h('div', { className: 'sp-composer-sources' },
+        h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('composeDataSources')),
+        datasets.map((ds) => h('div', { key: ds.id, className: 'sp-compose-source' },
+          h('span', { className: 'sp-tag' }, `${ds.rows.length}×${ds.columns.length}`),
+          h('input', {
+            className: 'sp-text-input sp-source-name-input', type: 'text', maxLength: 80,
+            value: ds.name || '', 'aria-label': t('composeRenameHint'),
+            onChange: (e) => onRenameDataset(ds.id, e.target.value),
+          }),
+          h('button', {
+            type: 'button', className: 'sp-btn sp-btn-sm', disabled: datasets.length <= 1,
+            onClick: () => onRemoveDataset(ds.id),
+          }, t('composeRemoveDataset')),
+        )),
+      ) : null,
+    ),
+
+    datasets.length ? h(React.Fragment, null,
+      h('section', { className: 'sp-card' },
+        h('div', { className: 'sp-card-title' }, t('composeLayout')),
+        h('div', { className: 'sp-compose-grid-4' },
+          numField(t('composeRows'), layout.rows, (v) => setLayout({ rows: v }), { min: 1, max: 4, step: 1 }),
+          numField(t('composeCols'), layout.cols, (v) => setLayout({ cols: v }), { min: 1, max: 4, step: 1 }),
+          numField(t('composeWidth'), layout.width, (v) => setLayout({ width: v }), { min: 0, max: 40, step: 0.1, placeholder: t('composeAutoPlaceholder') }),
+          numField(t('composeHeight'), layout.height, (v) => setLayout({ height: v }), { min: 0, max: 40, step: 0.1, placeholder: t('composeAutoPlaceholder') }),
+          h('label', { className: 'sp-compact-field' },
+            h('span', null, t('composeUnit')),
+            h('select', { className: 'sp-select sp-select-sm', value: layout.unit, onChange: (e) => setLayout({ unit: e.target.value }) },
+              h('option', { value: 'in' }, t('unitIn')),
+              h('option', { value: 'cm' }, t('unitCm')),
+            ),
+          ),
+          numField(t('composeDpi'), composer.dpi, (v) => patchComposer((c) => ({ ...c, dpi: v })), { min: 72, max: 1200, step: 1 }),
+          numField(t('composeWspace'), layout.wspace, (v) => setLayout({ wspace: v }), { min: 0, max: 1.5, step: 0.01, placeholder: '0.28' }),
+          numField(t('composeHspace'), layout.hspace, (v) => setLayout({ hspace: v }), { min: 0, max: 1.5, step: 0.01, placeholder: '0.32' }),
+        ),
+        h('div', { className: 'sp-compact-sub' }, t('composeMargins')),
+        h('div', { className: 'sp-compose-grid-4' },
+          numField(t('composeMarginLeft'), layout.left, (v) => setLayout({ left: v }), { min: 0.01, max: 0.85, step: 0.01, placeholder: '0.10' }),
+          numField(t('composeMarginRight'), layout.right, (v) => setLayout({ right: v }), { min: 0.15, max: 0.99, step: 0.01, placeholder: '0.97' }),
+          numField(t('composeMarginBottom'), layout.bottom, (v) => setLayout({ bottom: v }), { min: 0.01, max: 0.85, step: 0.01, placeholder: '0.12' }),
+          numField(t('composeMarginTop'), layout.top, (v) => setLayout({ top: v }), { min: 0.15, max: 0.99, step: 0.01, placeholder: '0.92' }),
+        ),
+        h('div', { className: 'sp-compose-checks' },
+          h('label', { className: 'sp-check' },
+            h('input', { type: 'checkbox', checked: !!composer.sharedLegend, onChange: (e) => patchComposer((c) => ({ ...c, sharedLegend: e.target.checked })) }),
+            h('span', null, t('composeSharedLegend')),
+          ),
+          composer.sharedLegend ? h('label', { className: 'sp-compact-field' },
+            h('span', null, t('composeSharedPos')),
+            h('select', {
+              className: 'sp-select sp-select-sm', value: composer.sharedLegendPosition,
+              onChange: (e) => patchComposer((c) => ({ ...c, sharedLegendPosition: e.target.value })),
+            },
+              h('option', { value: 'bottom' }, t('composePosBottom')),
+              h('option', { value: 'top' }, t('composePosTop')),
+              h('option', { value: 'right' }, t('composePosRight')),
+            ),
+          ) : null,
+          h('label', { className: 'sp-check' },
+            h('input', { type: 'checkbox', checked: !!composer.panelLabels, onChange: (e) => patchComposer((c) => ({ ...c, panelLabels: e.target.checked })) }),
+            h('span', null, t('composePanelLabels')),
+          ),
+        ),
+      ),
+
+      h('section', { className: 'sp-card' },
+        h('div', { className: 'sp-card-head' },
+          h('div', { className: 'sp-card-title' }, t('composePanels')),
+          h('div', { className: 'sp-compose-toolbar' },
+            h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: addPanel, disabled: composer.panels.length >= 12 }, t('composeAddPanel')),
+            h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: removePanel, disabled: composer.panels.length <= 1 }, t('composeRemovePanel')),
+          ),
+        ),
+        h('div', { className: 'sp-panel-tabs' },
+          composer.panels.map((p, i) => h('button', {
+            key: p.id, type: 'button',
+            className: 'sp-subtab' + (i === panelIdx ? ' is-active' : ''),
+            onClick: () => patchComposer((c) => ({ ...c, activePanel: i })),
+          }, t('composePanelShort', { n: i + 1 }) + ` (${p.row + 1},${p.col + 1})`)),
+        ),
+        h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('composePosition')),
+        h('div', { className: 'sp-compose-grid-4' },
+          numField(t('composeRow'), panel.row, (v) => patchPanel((p) => clampPanelToGrid({ ...p, row: v }, Number(layout.rows) || 1, Number(layout.cols) || 1)), { min: 0, max: Math.max(0, Number(layout.rows) - 1), step: 1 }),
+          numField(t('composeCol'), panel.col, (v) => patchPanel((p) => clampPanelToGrid({ ...p, col: v }, Number(layout.rows) || 1, Number(layout.cols) || 1)), { min: 0, max: Math.max(0, Number(layout.cols) - 1), step: 1 }),
+          numField(t('composeRowSpan'), panel.rowSpan, (v) => patchPanel((p) => clampPanelToGrid({ ...p, rowSpan: v }, Number(layout.rows) || 1, Number(layout.cols) || 1)), { min: 1, max: Math.max(1, Number(layout.rows) - Number(panel.row)), step: 1 }),
+          numField(t('composeColSpan'), panel.colSpan, (v) => patchPanel((p) => clampPanelToGrid({ ...p, colSpan: v }, Number(layout.rows) || 1, Number(layout.cols) || 1)), { min: 1, max: Math.max(1, Number(layout.cols) - Number(panel.col)), step: 1 }),
+        ),
+        h('div', { className: 'sp-compose-grid-2' },
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeTitleField')),
+            h('input', { className: 'sp-text-input', type: 'text', maxLength: 120, value: panel.title, onChange: (e) => patchPanel((p) => ({ ...p, title: e.target.value })) }),
+          ),
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeTitlePos')),
+            h('select', { className: 'sp-select', value: panel.titlePosition, onChange: (e) => patchPanel((p) => ({ ...p, titlePosition: e.target.value })) },
+              h('option', { value: 'center' }, t('titleCenter')), h('option', { value: 'left' }, t('titleLeft')), h('option', { value: 'right' }, t('titleRight')),
+            ),
+          ),
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeXLabel')),
+            h('input', { className: 'sp-text-input', type: 'text', maxLength: 80, value: panel.xLabel, onChange: (e) => patchPanel((p) => ({ ...p, xLabel: e.target.value })) }),
+          ),
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeLegendPos')),
+            h('select', { className: 'sp-select', value: panel.legendPosition, onChange: (e) => patchPanel((p) => ({ ...p, legendPosition: e.target.value })) },
+              LEGEND_POS_OPTIONS.map(([val, key]) => h('option', { key: val, value: val }, t(key))),
+            ),
+          ),
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeYLabelLeft')),
+            h('input', { className: 'sp-text-input', type: 'text', maxLength: 80, value: panel.yLabelLeft, onChange: (e) => patchPanel((p) => ({ ...p, yLabelLeft: e.target.value })) }),
+          ),
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeYLabelRight')),
+            h('input', { className: 'sp-text-input', type: 'text', maxLength: 80, value: panel.yLabelRight, onChange: (e) => patchPanel((p) => ({ ...p, yLabelRight: e.target.value })) }),
+          ),
+        ),
+      ),
+
+      h('section', { className: 'sp-card' },
+        h('div', { className: 'sp-card-head' },
+          h('div', { className: 'sp-card-title' }, t('composeLayers')),
+          h('div', { className: 'sp-compose-toolbar' },
+            h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: addLayer, disabled: panel.layers.length >= 8 }, t('composeAddLayer')),
+            h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: removeLayer, disabled: panel.layers.length <= 1 }, t('composeRemoveLayer')),
+          ),
+        ),
+        h('div', { className: 'sp-panel-tabs' },
+          panel.layers.map((l, i) => {
+            const ds = datasets.find((d) => d.id === l.datasetId);
+            return h('button', {
+              key: l.id, type: 'button',
+              className: 'sp-subtab' + (i === layerIdx ? ' is-active' : ''),
+              onClick: () => patchPanel((p) => ({ ...p, activeLayer: i })),
+            }, `${t('composeLayerShort', { n: i + 1 })} · ${ds ? ds.name : '?'} · ${l.chartType}`);
+          }),
+        ),
+        h('div', { className: 'sp-compose-grid-2' },
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeDataset')),
+            h('select', {
+              className: 'sp-select', value: layer.datasetId || '',
+              onChange: (e) => changeDataset(e.target.value),
+            },
+              h('option', { value: '' }, '—'),
+              datasets.map((ds) => h('option', { key: ds.id, value: ds.id }, ds.name)),
+            ),
+          ),
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeChart')),
+            h('select', { className: 'sp-select', value: layer.chartType, onChange: (e) => changeChart(e.target.value) },
+              CHART_TYPES.map((c) => h('option', { key: c.id, value: c.id }, t('chart' + c.id[0].toUpperCase() + c.id.slice(1)))),
+            ),
+          ),
+          ['line', 'scatter', 'bar', 'area'].includes(layer.chartType) ? h('label', { className: 'sp-field' },
+            h('span', null, t('composeAxis')),
+            h('select', { className: 'sp-select', value: layer.axis, onChange: (e) => patchLayer((l) => ({ ...l, axis: e.target.value })) },
+              h('option', { value: 'left' }, t('composeAxisLeft')),
+              h('option', { value: 'right' }, t('composeAxisRight')),
+            ),
+          ) : null,
+          h('label', { className: 'sp-field' },
+            h('span', null, t('composeLayerName')),
+            h('input', { className: 'sp-text-input', type: 'text', maxLength: 60, value: layer.note || '', placeholder: t('composeLayerShort', { n: layerIdx + 1 }), onChange: (e) => patchLayer((l) => ({ ...l, note: e.target.value })) }),
+          ),
+        ),
+
+        !dataset ? h('div', { className: 'sp-muted' }, t('composeNoDataset')) : h(React.Fragment, null,
+          h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('composeSelection')),
+          h('div', { className: 'sp-compose-grid-5' },
+            h('label', { className: 'sp-compact-field' },
+              h('span', null, t('selectionMode')),
+              h('select', { className: 'sp-select sp-select-sm', value: layer.selection.orientation, onChange: (e) => updateSelectionField('orientation', e.target.value) },
+                h('option', { value: 'columns' }, t('orientColumns')),
+                h('option', { value: 'rows' }, t('orientRows')),
+              ),
+            ),
+            numField(t('rowStart'), layer.selection.rowStart, (v) => updateSelectionField('rowStart', v), { min: 1, max: dataset.rows.length, step: 1, placeholder: '1' }),
+            numField(t('rowEnd'), layer.selection.rowEnd, (v) => updateSelectionField('rowEnd', v), { min: 1, max: dataset.rows.length, step: 1, placeholder: String(dataset.rows.length) }),
+            numField(t('colStart'), layer.selection.colStart, (v) => updateSelectionField('colStart', v), { min: 1, max: dataset.columns.length, step: 1, placeholder: '1' }),
+            numField(t('colEnd'), layer.selection.colEnd, (v) => updateSelectionField('colEnd', v), { min: 1, max: dataset.columns.length, step: 1, placeholder: String(dataset.columns.length) }),
+          ),
+          h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('composeMapping')),
+          layer.chartType === 'heatmap' ? h('div', { className: 'sp-muted' }, '热力图使用选区内全部数值列计算相关性，无需设置横纵轴映射。')
+            : rowsMode ? h('div', { className: 'sp-muted' }, '按行选取：每一行作为一条系列，列名作为横轴类别。')
+              : h(React.Fragment, null,
+                (layer.chartType !== 'hist') && !useSeqX ? h('div', { className: 'sp-compose-grid-2' },
+                  h('label', { className: 'sp-field' },
+                    h('span', null, layer.chartType === 'box' || layer.chartType === 'violin' ? t('groupColumn') : t('xColumn')),
+                    h('select', {
+                      className: 'sp-select',
+                      value: layer.chartType === 'box' || layer.chartType === 'violin' ? (mapping.groupColumn || '') : (mapping.xColumn || ''),
+                      onChange: (e) => updateMapping(layer.chartType === 'box' || layer.chartType === 'violin' ? { groupColumn: e.target.value } : { xColumn: e.target.value }),
+                    },
+                      layer.chartType === 'box' || layer.chartType === 'violin' ? h('option', { value: '' }, t('groupNone')) : null,
+                      scoped.map((s) => h('option', { key: s.name, value: s.name }, s.name)),
+                    ),
+                  ),
+                ) : null,
+                h('div', { className: 'sp-field' },
+                  h('span', null, t('yColumns')),
+                  useSeqY ? h('div', { className: 'sp-muted' }, t('seqYReplaces')) : h('div', { className: 'sp-chip-row' },
+                    numericCols.length ? numericCols.map((name) => h('button', {
+                      key: name, type: 'button',
+                      className: 'sp-chip' + (effectiveY.includes(name) ? ' is-on' : ''),
+                      'aria-pressed': effectiveY.includes(name) ? 'true' : 'false',
+                      onClick: () => toggleY(name),
+                    }, name)) : h('span', { className: 'sp-muted' }, t('noNumericCols')),
+                  ),
+                ),
+              ),
+          h('div', { className: 'sp-seq-grid' },
+            h(SequenceControls, {
+              t, axis: 'x', cfg: layer.seqX, onChange: (cfg) => setSeq('x', cfg),
+              disabled: !allowSeqX, length: seqLength, otherEnabled: useSeqY,
+            }),
+            h(SequenceControls, {
+              t, axis: 'y', cfg: layer.seqY, onChange: (cfg) => setSeq('y', cfg),
+              disabled: !allowSeqY, length: seqLength, otherEnabled: useSeqX,
+            }),
+          ),
+
+          h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('composeStyle')),
+          seriesKeys.length ? seriesKeys.map((key, idx) => {
+            const st = curSeriesStyle(key, idx);
+            const isLine = layer.chartType === 'line' || layer.chartType === 'area';
+            const isScatter = layer.chartType === 'scatter';
+            const isPoint = isLine || isScatter;
+            const isBarLike = layer.chartType === 'bar' || layer.chartType === 'hist';
+            const cfg = st.cfg || {};
+            return h('div', { key, className: 'sp-compose-series-row' },
+              h('div', { className: 'sp-compose-series-head' },
+                h('span', { className: 'sp-compose-swatch', style: { background: st.color } }),
+                h('input', {
+                  className: 'sp-text-input', type: 'text', maxLength: 80, placeholder: key,
+                  value: cfg.label || '', 'aria-label': t('composeSeriesLabel'),
+                  onChange: (e) => updateSeriesCfg(key, { label: e.target.value }),
+                }),
+                h('span', { className: 'sp-muted' }, key),
+              ),
+              h('div', { className: 'sp-compose-style-fields' },
+                h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('composeColor')),
+                  h('div', { className: 'sp-inline-color' },
+                    h('input', { type: 'color', value: st.color, onChange: (e) => updateSeriesCfg(key, { color: e.target.value }) }),
+                    h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: () => updateSeriesCfg(key, { color: null }) }, t('styleAuto')),
+                  ),
+                ),
+                isPoint ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('composeMarker')),
+                  h('select', { className: 'sp-select sp-select-sm', value: cfg.marker || 'auto', onChange: (e) => updateSeriesCfg(key, { marker: e.target.value }) },
+                    markerOptions.map((m) => h('option', { key: m[0], value: m[0] }, t(m[1]))),
+                  ),
+                ) : null,
+                isPoint ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('markerSize')),
+                  h('input', { className: 'sp-text-input sp-num-sm', type: 'number', min: 1.5, max: 18, step: 0.5, placeholder: '6.5', value: cfg.markerSize != null ? cfg.markerSize : '', onChange: (e) => updateSeriesCfg(key, { markerSize: e.target.value === '' ? undefined : Number(e.target.value) }) }),
+                ) : null,
+                isLine ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('lineWidth')),
+                  h('input', { className: 'sp-text-input sp-num-sm', type: 'number', min: 0.5, max: 6, step: 0.1, placeholder: '1.8', value: cfg.lineWidth != null ? cfg.lineWidth : '', onChange: (e) => updateSeriesCfg(key, { lineWidth: e.target.value === '' ? undefined : Number(e.target.value) }) }),
+                ) : null,
+                isLine ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('lineStyleLabel')),
+                  h('select', { className: 'sp-select sp-select-sm', value: cfg.lineStyle || 'solid', onChange: (e) => updateSeriesCfg(key, { lineStyle: e.target.value }) },
+                    LINE_STYLE_OPTIONS.map((o) => h('option', { key: o[0], value: o[0] }, t(o[1]))),
+                  ),
+                ) : null,
+                (isPoint || isBarLike) ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('styleAlpha')),
+                  h('input', { className: 'sp-text-input sp-num-sm', type: 'number', min: 0.05, max: 1, step: 0.05, placeholder: isScatter ? '0.86' : '自动', value: cfg.alpha != null ? cfg.alpha : '', onChange: (e) => updateSeriesCfg(key, { alpha: e.target.value === '' ? undefined : Number(e.target.value) }) }),
+                ) : null,
+                (isScatter || isBarLike) ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('composeEdgeColor')),
+                  h('div', { className: 'sp-inline-color' },
+                    h('input', { type: 'color', value: cfg.edgeColor || '#ffffff', onChange: (e) => updateSeriesCfg(key, { edgeColor: e.target.value }) }),
+                    h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: () => updateSeriesCfg(key, { edgeColor: null }) }, t('styleAuto')),
+                  ),
+                ) : null,
+                (isScatter || isBarLike) ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('composeEdgeWidth')),
+                  h('input', { className: 'sp-text-input sp-num-sm', type: 'number', min: 0, max: 4, step: 0.1, placeholder: isScatter ? '0' : '0.5', value: cfg.edgeWidth != null ? cfg.edgeWidth : '', onChange: (e) => updateSeriesCfg(key, { edgeWidth: e.target.value === '' ? undefined : Number(e.target.value) }) }),
+                ) : null,
+                layer.chartType === 'area' ? h('label', { className: 'sp-compact-field' },
+                  h('span', null, t('fillAlpha')),
+                  h('input', { className: 'sp-text-input sp-num-sm', type: 'number', min: 0.05, max: 0.8, step: 0.02, placeholder: '0.16', value: cfg.fillAlpha != null ? cfg.fillAlpha : '', onChange: (e) => updateSeriesCfg(key, { fillAlpha: e.target.value === '' ? undefined : Number(e.target.value) }) }),
+                ) : null,
+              ),
+            );
+          }) : h('div', { className: 'sp-muted' }, t('composeNoSeries')),
+        ),
+        h('div', { className: 'sp-run-row' },
+          h('button', { className: 'sp-btn sp-btn-primary sp-btn-run', onClick: onRender, disabled: rendering || busy !== '', 'data-compose-render': '1' },
+            rendering ? t('composeRendering') : t('composeRender')),
+          rendering || busy === 'render' ? h('span', { className: 'sp-spinner', 'aria-hidden': true }) : null,
+        ),
+      ),
+
+      (localError || error) ? h('div', { className: 'sp-error', role: 'alert' },
+        h('span', { className: 'sp-error-text' }, localError || error),
+        h('button', { className: 'sp-x', onClick: () => { setLocalError(''); if (error) setError(''); }, 'aria-label': t('dismiss') }, '×'),
+      ) : null,
+
+      composer.result ? h('section', { className: 'sp-card', key: composer.result.id },
+        h('div', { className: 'sp-result-head' },
+          h('div', { className: 'sp-card-title' }, t('resultTitle')),
+          h('div', { className: 'sp-card-meta' },
+            t('composeResultMeta', {
+              panels: composer.result.stats ? composer.result.stats.panels : composer.panels.length,
+              layers: composer.result.stats ? composer.result.stats.layers : 0,
+              dpi: composer.result.stats ? composer.result.stats.dpi : composer.dpi,
+              sec: ((composer.result.elapsedMs || 0) / 1000).toFixed(1),
+            }),
+          ),
+        ),
+        h('div', { className: 'sp-figure' }, h('img', { src: composer.result.files.png, alt: t('composeTitle') })),
+        h(ImageSizeBox, { t, stats: composer.result.stats }),
+        composer.result.warnings && composer.result.warnings.length ? h('div', null,
+          h('div', { className: 'sp-notes', style: { fontWeight: 600 } }, t('warningsTitle')),
+          h('ul', { className: 'sp-warns' }, composer.result.warnings.map((w, i) => h('li', { key: i }, w))),
+        ) : null,
+        composer.result.notes && composer.result.notes.length ? h('div', { className: 'sp-notes' }, composer.result.notes.join('；')) : null,
+        h('div', { className: 'sp-downloads' },
+          h('a', { className: 'sp-btn', href: composer.result.files.png, download: '整图-' + composer.result.id + '.png' }, t('savePng')),
+          h('a', { className: 'sp-btn', href: composer.result.files.svg, download: '整图-' + composer.result.id + '.svg' }, t('saveSvg')),
+          h('a', { className: 'sp-btn', href: composer.result.files.pdf, download: '整图-' + composer.result.id + '.pdf' }, t('savePdf')),
+        ),
+        h('div', { className: 'sp-imgnote' }, `PNG ${composer.result.stats && composer.result.stats.dpi ? composer.result.stats.dpi : composer.dpi} dpi · SVG 矢量 · PDF 矢量`),
+      ) : null,
+    ) : null,
+  );
+}
+
 /* ---------------------------- 主页面 ---------------------------- */
 
 function SciPlotPage({ t, remote }) {
   useStyles();
-  const [data, setData] = useState(null);
+  const [datasets, setDatasets] = useState([]);
+  const [activeId, setActiveId] = useState(null);
   const [mapping, setMapping] = useState({ xColumn: '', yColumns: [], groupColumn: '' });
   const [mappingTouched, setMappingTouched] = useState(false);
   const [chartType, setChartType] = useState('line');
@@ -875,9 +2289,15 @@ function SciPlotPage({ t, remote }) {
   const [result, setResult] = useState(null);
   const [env, setEnv] = useState(null);
   const [envChecking, setEnvChecking] = useState(false);
+  const [cleanOpen, setCleanOpen] = useState(false);
+  const [cleanBusy, setCleanBusy] = useState(false);
+  const [cleanMsg, setCleanMsg] = useState('');
   const [selection, setSelection] = useState(defaultSelection);
   const [seqX, setSeqX] = useState(blankSequence);
   const [seqY, setSeqY] = useState(blankSequence);
+  const [custom, setCustom] = useState(blankCustom);
+  const [openSeriesMap, setOpenSeriesMap] = useState({});
+  const [copyTargets, setCopyTargets] = useState({});
   const [tab, setTab] = useState('auto');
   const [dragActive, setDragActive] = useState(false);
   const [models, setModels] = useState([]);
@@ -890,7 +2310,12 @@ function SciPlotPage({ t, remote }) {
   const fileRef = useRef(null);
   const rootRef = useRef(null);
   const dragDepth = useRef(0);
+  const datasetSeq = useRef(0);
 
+  const data = useMemo(() => datasets.find((d) => d.id === activeId) || null, [datasets, activeId]);
+  const updateActiveData = useCallback((updater) => {
+    setDatasets((prev) => prev.map((d) => (d.id === activeId ? (typeof updater === 'function' ? updater(d) : updater) : d)));
+  }, [activeId]);
   const types = useMemo(() => (data ? columnTypesOf(data.columns, data.rows) : []), [data]);
   const selectedModel = useMemo(() => models.find((m) => m.key === modelSel) || null, [models, modelSel]);
 
@@ -930,6 +2355,39 @@ function SciPlotPage({ t, remote }) {
       await checkEnv(false);
     } finally { setEnvChecking(false); }
   }, [checkEnv]);
+
+  // 清理插件运行数据（卸载前使用）；不自动重新安装，避免刚清理又立刻下载
+  const doCleanup = useCallback(async () => {
+    setCleanBusy(true);
+    setCleanMsg('');
+    try {
+      const res = await fetch(CLEANUP_ROUTE, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ confirm: true }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!json || !json.ok) {
+        const msg = (json && json.message) || t('cleanupFailed');
+        setError(msg);
+        setCleanMsg(msg);
+        if (json && json.error === 'setup_running') await checkEnv(false);
+        return;
+      }
+      autoSetupRef.current = true;
+      setCleanOpen(false);
+      setCleanMsg(json.removed
+        ? t('cleanupDone', { size: fmtBytes(json.freedBytes) })
+        : t('cleanupNothing'));
+      await checkEnv(true);
+    } catch (e) {
+      const msg = t('cleanupFailed') + (e && e.message ? ' ' + e.message : '');
+      setError(msg);
+      setCleanMsg(msg);
+    } finally { setCleanBusy(false); }
+  }, [checkEnv, t]);
 
   // 环境缺失时自动准备一次（失败后需用户点击重试）
   useEffect(() => {
@@ -1008,15 +2466,43 @@ function SciPlotPage({ t, remote }) {
     setSelection(defaultSelection());
     setSeqX(blankSequence());
     setSeqY(blankSequence());
+    setCustom(blankCustom());
+    setOpenSeriesMap({});
+    setCopyTargets({});
     setChat([]);
     setChatInput('');
   }, []);
 
-  const loadFile = useCallback(async (file) => {
-    if (!file) return;
+  const nextDatasetId = useCallback(() => {
+    datasetSeq.current += 1;
+    return 'ds-' + Date.now().toString(36) + '-' + datasetSeq.current;
+  }, []);
+
+  const activateDataset = useCallback((id) => {
+    setActiveId(id);
+    setResult(null);
+    resetScopedState();
+    const ds = datasets.find((d) => d.id === id);
+    if (ds) {
+      setMapping(defaultMapping(ds.columns, columnTypesOf(ds.columns, ds.rows)));
+      setMappingTouched(false);
+    }
+  }, [datasets, resetScopedState]);
+
+  const appendDataset = useCallback((ds) => {
+    setDatasets((prev) => prev.concat([ds]));
+    setActiveId(ds.id);
+    setResult(null);
+    resetScopedState();
+    setMapping(defaultMapping(ds.columns, columnTypesOf(ds.columns, ds.rows)));
+    setMappingTouched(false);
+  }, [resetScopedState]);
+
+  const loadFile = useCallback(async (file, activate = true) => {
+    if (!file) return false;
     const lower = String(file.name || '').toLowerCase();
-    if (!FILE_EXTS.some((ext) => lower.endsWith(ext))) { setError(t('errUnsupported')); return; }
-    if (file.size > MAX_FILE_BYTES) { setError(t('errFileTooLarge')); return; }
+    if (!FILE_EXTS.some((ext) => lower.endsWith(ext))) { setError(t('errUnsupported')); return false; }
+    if (file.size > MAX_FILE_BYTES) { setError(t('errFileTooLarge')); return false; }
     setBusy('parse');
     setError('');
     try {
@@ -1025,41 +2511,64 @@ function SciPlotPage({ t, remote }) {
       if (!res.ok || !json || !json.ok) throw new Error((json && json.message) || ('HTTP ' + res.status));
       const columns = json.columns.map((c) => c.name);
       const rows = json.rows.map((r) => r.map((v) => cellText(v)));
-      const nextData = { source: 'file', name: file.name, columns, rows, meta: json.meta || {} };
-      setData(nextData);
-      const nextTypes = columnTypesOf(columns, rows);
-      setMapping(defaultMapping(columns, nextTypes));
-      setMappingTouched(false);
-      setResult(null);
-      resetScopedState();
+      const nextData = { id: nextDatasetId(), source: 'file', name: file.name, columns, rows, meta: json.meta || {} };
+      if (activate) appendDataset(nextData);
+      else setDatasets((prev) => prev.concat([nextData]));
       setError('');
+      return true;
     } catch (err) {
       setError(err && err.message ? err.message : String(err));
+      return false;
     } finally {
       setBusy('');
     }
-  }, [t, resetScopedState]);
+  }, [t, appendDataset, nextDatasetId]);
 
   const onFilePicked = useCallback(async (e) => {
-    const file = e.target.files && e.target.files[0];
+    const files = Array.from((e.target.files) || []);
     e.target.value = '';
-    if (!file) return;
-    await loadFile(file);
+    if (!files.length) return;
+    let lastId = null;
+    for (let i = 0; i < files.length; i++) {
+      const ok = await loadFile(files[i], i === files.length - 1);
+      if (ok) lastId = files[i];
+    }
+    void lastId;
   }, [loadFile]);
 
   const onNewTable = useCallback(() => {
     const table = makeEmptyTable();
-    setData(table);
-    const nextTypes = columnTypesOf(table.columns, table.rows);
-    setMapping(defaultMapping(table.columns, nextTypes));
-    setMappingTouched(false);
-    setResult(null);
-    resetScopedState();
+    const n = datasets.length + 1;
+    let name = '空表格 ' + n;
+    while (datasets.some((d) => d.name === name)) name = '空表格 ' + (++datasetSeq.current + n);
+    const ds = { ...table, id: nextDatasetId(), name };
+    appendDataset(ds);
     setError('');
-  }, [resetScopedState]);
+  }, [datasets, appendDataset, nextDatasetId]);
+
+  const onRemoveDataset = useCallback((id) => {
+    setDatasets((prev) => {
+      const remaining = prev.filter((d) => d.id !== id);
+      if (activeId === id) {
+        const next = remaining[0] || null;
+        setActiveId(next ? next.id : null);
+        setResult(null);
+        resetScopedState();
+        if (next) {
+          setMapping(defaultMapping(next.columns, columnTypesOf(next.columns, next.rows)));
+          setMappingTouched(false);
+        }
+      }
+      return remaining;
+    });
+  }, [activeId, resetScopedState]);
+
+  const onRenameDataset = useCallback((id, name) => {
+    setDatasets((prev) => prev.map((d) => (d.id === id ? { ...d, name: name || d.name } : d)));
+  }, []);
 
   const onCell = useCallback((r, c, value) => {
-    setData((prev) => {
+    updateActiveData((prev) => {
       if (!prev || prev.source !== 'table') return prev;
       const rows = prev.rows.slice();
       const row = rows[r].slice();
@@ -1067,10 +2576,10 @@ function SciPlotPage({ t, remote }) {
       rows[r] = row;
       return { ...prev, rows };
     });
-  }, []);
+  }, [updateActiveData]);
 
   const onRename = useCallback((index, nextName) => {
-    setData((prev) => {
+    updateActiveData((prev) => {
       if (!prev) return prev;
       const columns = prev.columns.slice();
       columns[index] = nextName;
@@ -1087,17 +2596,27 @@ function SciPlotPage({ t, remote }) {
         yColumns: m.yColumns.map((c) => (c === oldName ? nextName : c)),
       };
     });
-  }, [data]);
+    setCustom((c) => {
+      const current = data && data.columns ? data.columns : [];
+      const oldName = current[index];
+      if (!oldName || current.filter((n) => n === oldName).length !== 1) return c;
+      if (!c.series || c.series[oldName] === undefined) return c;
+      const nextSeries = { ...c.series };
+      nextSeries[nextName] = nextSeries[oldName];
+      delete nextSeries[oldName];
+      return { ...c, series: nextSeries };
+    });
+  }, [data, updateActiveData]);
 
   const onAddRow = useCallback(() => {
-    setData((prev) => {
+    updateActiveData((prev) => {
       if (!prev) return prev;
       return { ...prev, rows: prev.rows.concat([prev.columns.map(() => '')]) };
     });
-  }, []);
+  }, [updateActiveData]);
 
   const onAddCol = useCallback(() => {
-    setData((prev) => {
+    updateActiveData((prev) => {
       if (!prev) return prev;
       let n = prev.columns.length + 1;
       let name = '列' + n;
@@ -1108,7 +2627,7 @@ function SciPlotPage({ t, remote }) {
         rows: prev.rows.map((r) => r.concat([''])),
       };
     });
-  }, []);
+  }, [updateActiveData]);
 
   const setChart = useCallback((id) => { setChartType(id); }, []);
 
@@ -1128,6 +2647,13 @@ function SciPlotPage({ t, remote }) {
     setSeqX((s) => (s.enabled && !allowX ? { ...s, enabled: false } : s));
     setSeqY((s) => (s.enabled && !allowY ? { ...s, enabled: false } : s));
   }, [chartType, selection.orientation]);
+
+  // 散点图没有“无 marker”选项，切到散点图时把 none 复位为自动
+  useEffect(() => {
+    if (chartType === 'scatter') {
+      setCustom((c) => (c.marker === 'none' ? { ...c, marker: 'auto' } : c));
+    }
+  }, [chartType]);
 
   const onRender = useCallback(async () => {
     if (!data || busy) return;
@@ -1182,6 +2708,21 @@ function SciPlotPage({ t, remote }) {
     }
     setBusy('render');
     setError('');
+    const hiddenSeriesKeys = seriesKeysFor({ data, selEff, scopedCols, chartType, yColumns, useSeqY });
+    const seriesPayload = {};
+    for (const key of hiddenSeriesKeys) {
+      const cfg = custom.series && custom.series[key];
+      if (cfg && Object.keys(cfg).length) seriesPayload[key] = cfg;
+    }
+    const customPayload = {
+      xLabel: custom.xLabel,
+      yLabel: custom.yLabel,
+      title: custom.title,
+      titlePosition: custom.titlePosition,
+      legendPosition: custom.legendPosition,
+      marker: (chartType === 'line' || chartType === 'scatter') ? custom.marker : 'auto',
+      series: seriesPayload,
+    };
     try {
       const { res, json } = await postJson(RENDER_ROUTE, {
         chartType,
@@ -1191,6 +2732,7 @@ function SciPlotPage({ t, remote }) {
         yColumns,
         selection: selectionPayload(selection, data.rows.length, data.columns.length),
         sequence,
+        custom: customPayload,
       });
       if (!res.ok || !json || !json.ok) throw new Error((json && json.message) || ('HTTP ' + res.status));
       setResult({ ...json, label: chart ? chart.label : chartType, key: Date.now() });
@@ -1199,7 +2741,7 @@ function SciPlotPage({ t, remote }) {
     } finally {
       setBusy('');
     }
-  }, [data, busy, chartType, mapping, types, selection, seqX, seqY, t]);
+  }, [data, busy, chartType, mapping, types, selection, seqX, seqY, custom, t]);
 
   const sendSandbox = useCallback(async () => {
     const text = chatInput.trim();
@@ -1287,10 +2829,13 @@ function SciPlotPage({ t, remote }) {
     dragDepth.current = 0;
     setDragActive(false);
     if (busy) { setError(t('dropBusy')); return; }
-    const files = e.dataTransfer && e.dataTransfer.files;
-    const file = files && files[0];
-    if (!file) return;
-    void loadFile(file);
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    if (!files.length) return;
+    void (async () => {
+      for (let i = 0; i < files.length; i++) {
+        await loadFile(files[i], i === files.length - 1);
+      }
+    })();
   };
 
   /* ---------- 选区派生 & 映射区域 ---------- */
@@ -1468,6 +3013,286 @@ function SciPlotPage({ t, remote }) {
     }
   }
 
+  let customUi = null;
+  if (data && selEff) {
+    const markerChart = chartType === 'line' || chartType === 'scatter';
+    const showLegend = chartType !== 'heatmap';
+    const seqYOn = allowSeqY && seqY.enabled;
+    const seriesKeys = seriesKeysFor({
+      data, selEff, scopedCols, chartType, yColumns: mapping.yColumns, useSeqY: seqYOn,
+    });
+    const markerOpts = MARKER_OPTIONS.filter(([id]) => id !== 'none' || chartType !== 'scatter');
+    const setCustomField = (key, value) => setCustom((c) => ({ ...c, [key]: value }));
+    const updateSeriesField = (key, field, value) => setCustom((c) => {
+      const prev = ((c.series || {})[key]) || {};
+      const next = { ...prev };
+      if (value === '' || value === null || value === undefined) delete next[field];
+      else next[field] = value;
+      const series = { ...(c.series || {}) };
+      if (Object.keys(next).length) series[key] = next;
+      else delete series[key];
+      return { ...c, series };
+    });
+    const clearSeries = (key) => setCustom((c) => {
+      const series = { ...(c.series || {}) };
+      delete series[key];
+      return { ...c, series };
+    });
+    const copySeriesStyle = (sourceKey, targetKey) => setCustom((c) => {
+      const src = { ...(((c.series || {})[sourceKey]) || {}) };
+      delete src.label;
+      const series = { ...(c.series || {}) };
+      const targets = targetKey === '__all__' ? seriesKeys.filter((k) => k !== sourceKey) : [targetKey];
+      for (const k of targets) {
+        const existing = series[k] || {};
+        const next = {};
+        if (existing.label) next.label = existing.label;
+        Object.assign(next, src);
+        if (Object.keys(next).length) series[k] = next;
+        else delete series[k];
+      }
+      return { ...c, series };
+    });
+    const customSeriesCount = seriesKeys.filter((k) => {
+      const cfg = custom.series && custom.series[k];
+      return cfg && Object.keys(cfg).length > 0;
+    }).length;
+    const allExpanded = seriesKeys.length > 0 && seriesKeys.every((k) => Boolean(openSeriesMap[k]));
+    const isLine = chartType === 'line' || chartType === 'area';
+    const isScatter = chartType === 'scatter';
+    const isBar = chartType === 'bar';
+    const isHist = chartType === 'hist';
+    const isBox = chartType === 'box' || chartType === 'violin';
+
+    const seriesSection = seriesKeys.length ? h('div', { className: 'sp-series-block', 'data-series-list': '1' },
+      h('div', { className: 'sp-series-toolbar' },
+        h('div', { className: 'sp-series-toolbar-title' },
+          h('span', null, t('seriesStyleTitle')),
+          h('span', { className: 'sp-tag', 'data-series-count': customSeriesCount },
+            t('seriesStyleCount', { total: seriesKeys.length, custom: customSeriesCount })),
+        ),
+        h('div', { className: 'sp-series-actions' },
+          h('button', {
+            type: 'button', className: 'sp-btn sp-btn-xs', 'data-series-expand-all': '1',
+            onClick: () => setOpenSeriesMap(allExpanded ? {} : Object.fromEntries(seriesKeys.map((k) => [k, true]))),
+          }, allExpanded ? t('seriesCollapseAll') : t('seriesExpandAll')),
+          h('button', {
+            type: 'button', className: 'sp-btn sp-btn-xs', 'data-series-reset-all': '1',
+            disabled: customSeriesCount === 0,
+            onClick: () => { setCustom((c) => ({ ...c, series: {} })); setCopyTargets({}); },
+          }, t('seriesResetAll')),
+        ),
+      ),
+      h('div', { className: 'sp-muted' }, t('seriesStyleHint')),
+      h('div', { className: 'sp-list' }, seriesKeys.map((key, idx) => {
+        const style = resolveSeriesStyle(custom, idx, key);
+        const cfg = style.cfg;
+        const isCustom = Object.keys(cfg).length > 0;
+        const open = Boolean(openSeriesMap[key]);
+        const effectiveMarker = (isScatter && style.marker === 'none') ? 'o' : style.marker;
+        const glyph = effectiveMarker === 'none' ? '—' : (MARKER_GLYPH[effectiveMarker] || '●');
+        const lineStyleLabel = t((LINE_STYLE_OPTIONS.find(([v]) => v === style.lineStyle) || ['', 'lineStyleSolid'])[1]);
+        const markerSelectVal = (isScatter && cfg.marker === 'none') ? '' : (cfg.marker || '');
+        const otherKeys = seriesKeys.filter((k) => k !== key);
+        const savedCopyTarget = copyTargets[key];
+        const copyTarget = savedCopyTarget && (savedCopyTarget === '__all__' || otherKeys.includes(savedCopyTarget))
+          ? savedCopyTarget : '__all__';
+        const controls = [];
+        controls.push(h(StyleColorField, {
+          key: 'color', t, label: t('seriesColor'),
+          value: cfg.color || '', fallback: style.fallbackColor,
+          onChange: (v) => updateSeriesField(key, 'color', v), dataAttr: 'color',
+        }));
+        if (isLine) {
+          controls.push(h(StyleNumberInput, {
+            key: 'lineWidth', label: t('seriesLineWidth'),
+            value: cfg.lineWidth != null ? cfg.lineWidth : null,
+            min: 0.5, max: 6, step: 0.1, fallback: 1.8,
+            onChange: (v) => updateSeriesField(key, 'lineWidth', v), dataAttr: 'line-width',
+          }));
+          controls.push(h(StyleSelect, {
+            key: 'lineStyle', label: t('seriesLineStyle'),
+            value: cfg.lineStyle || '',
+            options: LINE_STYLE_OPTIONS.map(([v, k]) => [v, t(k)]),
+            onChange: (v) => updateSeriesField(key, 'lineStyle', v), dataAttr: 'line-style',
+          }));
+        }
+        if (isLine || isScatter) {
+          controls.push(h(StyleSelect, {
+            key: 'marker', label: t('seriesMarker'),
+            value: markerSelectVal,
+            options: [['', t('seriesMarkerAuto')]].concat(
+              markerOpts.filter(([id]) => id !== 'auto').map(([id, k]) => [id, t(k)]),
+            ),
+            onChange: (v) => updateSeriesField(key, 'marker', v), dataAttr: 'marker',
+          }));
+          controls.push(h(StyleNumberInput, {
+            key: 'markerSize', label: isScatter ? t('seriesPointSize') : t('seriesMarkerSize'),
+            value: cfg.markerSize != null ? cfg.markerSize : null,
+            min: 1.5, max: 18, step: 0.2, fallback: isScatter ? 6.5 : 4.6,
+            onChange: (v) => updateSeriesField(key, 'markerSize', v), dataAttr: 'marker-size',
+          }));
+        }
+        if (isLine || isScatter || isBar || isHist) {
+          controls.push(h(StyleNumberInput, {
+            key: 'alpha', label: t('seriesAlpha'),
+            value: cfg.alpha != null ? cfg.alpha : null,
+            min: 0.05, max: 1, step: 0.05,
+            fallback: isScatter ? 0.86 : (isHist ? 0.26 : 1),
+            onChange: (v) => updateSeriesField(key, 'alpha', v), dataAttr: 'alpha',
+          }));
+        }
+        if (chartType === 'area') {
+          controls.push(h(StyleNumberInput, {
+            key: 'fillAlpha', label: t('seriesFillAlpha'),
+            value: cfg.fillAlpha != null ? cfg.fillAlpha : null,
+            min: 0.05, max: 0.8, step: 0.05, fallback: 0.16,
+            onChange: (v) => updateSeriesField(key, 'fillAlpha', v), dataAttr: 'fill-alpha',
+          }));
+        }
+        if (isScatter || isBar || isHist) {
+          controls.push(h(StyleColorField, {
+            key: 'edgeColor', t, label: t('seriesEdgeColor'),
+            value: cfg.edgeColor || '',
+            fallback: isBar ? '#ffffff' : style.color,
+            onChange: (v) => updateSeriesField(key, 'edgeColor', v), dataAttr: 'edge-color',
+          }));
+          controls.push(h(StyleNumberInput, {
+            key: 'edgeWidth', label: t('seriesEdgeWidth'),
+            value: cfg.edgeWidth != null ? cfg.edgeWidth : null,
+            min: 0, max: 4, step: 0.1, fallback: isHist ? 1.5 : (isBar ? 0.5 : 0),
+            onChange: (v) => updateSeriesField(key, 'edgeWidth', v), dataAttr: 'edge-width',
+          }));
+        }
+        if (isBox) controls.push(h('div', { key: 'boxNote', className: 'sp-muted' }, t('seriesBoxNote')));
+
+        return h('div', {
+          key, className: 'sp-series-card' + (open ? ' is-open' : ''),
+          'data-series-card': key,
+        },
+          h('div', { className: 'sp-series-head' },
+            h(SeriesPreview, { chartType, style, glyph }),
+            h('span', { className: 'sp-series-key', title: key }, key),
+            h('input', {
+              className: 'sp-text-input sp-series-name', type: 'text', maxLength: 80,
+              'data-series-name': key,
+              placeholder: t('seriesNamePlaceholder', { name: key }),
+              value: cfg.label || '',
+              onChange: (e) => updateSeriesField(key, 'label', e.target.value),
+            }),
+            h('div', { className: 'sp-series-summary' },
+              h('span', { className: 'sp-series-dot', style: { background: style.color } }),
+              h('span', null, cfg.color || t('seriesAutoColor')),
+              isLine ? h('span', null, style.lineWidth + ' pt') : null,
+              isLine ? h('span', null, lineStyleLabel) : null,
+              (isLine || isScatter) ? h('span', null, glyph + ' ' +
+                (cfg.markerSize != null ? cfg.markerSize : (isScatter ? 6.5 : 4.6)) + ' pt') : null,
+              isCustom ? h('span', { className: 'sp-tag' }, t('seriesCustomTag')) : null,
+            ),
+            h('button', {
+              type: 'button', className: 'sp-btn sp-btn-xs', 'data-series-toggle': key,
+              'aria-expanded': open,
+              onClick: () => setOpenSeriesMap((m) => ({ ...m, [key]: !m[key] })),
+            }, open ? t('seriesCollapse') : t('seriesEdit')),
+          ),
+          open ? h('div', { className: 'sp-series-panel', 'data-series-panel': key },
+            h('div', { className: 'sp-style-grid' }, controls),
+            h('div', { className: 'sp-series-foot' },
+              h('button', {
+                type: 'button', className: 'sp-btn sp-btn-xs', 'data-series-reset': key,
+                disabled: !isCustom,
+                onClick: () => clearSeries(key),
+              }, t('seriesReset')),
+              otherKeys.length ? h('div', { className: 'sp-copy-row' },
+                h('span', null, t('seriesCopy')),
+                h('select', {
+                  className: 'sp-select sp-select-sm', 'data-copy-target': key,
+                  value: copyTarget,
+                  onChange: (e) => setCopyTargets((m) => ({ ...m, [key]: e.target.value })),
+                },
+                  h('option', { value: '__all__' }, t('seriesCopyAll')),
+                  otherKeys.map((k) => h('option', { key: k, value: k }, k)),
+                ),
+                h('button', {
+                  type: 'button', className: 'sp-btn sp-btn-xs', 'data-copy-btn': key,
+                  onClick: () => copySeriesStyle(key, copyTarget),
+                }, t('seriesCopyBtn')),
+              ) : null,
+            ),
+          ) : null,
+        );
+      })),
+    ) : null;
+
+    customUi = h('div', { className: 'sp-custom-grid', 'data-custom-grid': '1' },
+      h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('customizeTitle')),
+      h('div', { className: 'sp-custom-row' },
+        h('label', { className: 'sp-custom-field' },
+          h('span', null, t('customTitle')),
+          h('input', {
+            className: 'sp-text-input', type: 'text', maxLength: 80,
+            'data-custom': 'title',
+            placeholder: t('customTitlePlaceholder'),
+            value: custom.title,
+            onChange: (e) => setCustomField('title', e.target.value),
+          }),
+        ),
+        h('label', { className: 'sp-custom-field' },
+          h('span', null, t('customTitlePos')),
+          h('select', {
+            className: 'sp-select sp-select-sm',
+            'data-custom': 'title-position',
+            value: custom.titlePosition,
+            onChange: (e) => setCustomField('titlePosition', e.target.value),
+          }, TITLE_POS_OPTIONS.map(([value, key]) => h('option', { key: value, value }, t(key)))),
+        ),
+      ),
+      h('div', { className: 'sp-custom-row' },
+        h('label', { className: 'sp-custom-field' },
+          h('span', null, t('customXLabel')),
+          h('input', {
+            className: 'sp-text-input', type: 'text', maxLength: 80,
+            'data-custom': 'x-label',
+            placeholder: t('customXPlaceholder'),
+            value: custom.xLabel,
+            onChange: (e) => setCustomField('xLabel', e.target.value),
+          }),
+        ),
+        h('label', { className: 'sp-custom-field' },
+          h('span', null, t('customYLabel')),
+          h('input', {
+            className: 'sp-text-input', type: 'text', maxLength: 80,
+            'data-custom': 'y-label',
+            placeholder: t('customYPlaceholder'),
+            value: custom.yLabel,
+            onChange: (e) => setCustomField('yLabel', e.target.value),
+          }),
+        ),
+      ),
+      showLegend || markerChart ? h('div', { className: 'sp-custom-row' },
+        showLegend ? h('label', { className: 'sp-custom-field' },
+          h('span', null, t('customLegend')),
+          h('select', {
+            className: 'sp-select sp-select-sm',
+            'data-custom': 'legend-position',
+            value: custom.legendPosition,
+            onChange: (e) => setCustomField('legendPosition', e.target.value),
+          }, LEGEND_POS_OPTIONS.map(([value, key]) => h('option', { key: value, value }, t(key)))),
+        ) : null,
+        markerChart ? h('label', { className: 'sp-custom-field' },
+          h('span', null, t('customMarker')),
+          h('select', {
+            className: 'sp-select sp-select-sm',
+            'data-custom': 'marker',
+            value: custom.marker,
+            onChange: (e) => setCustomField('marker', e.target.value),
+          }, markerOpts.map(([value, key]) => h('option', { key: value, value }, t(key)))),
+        ) : null,
+      ) : null,
+      seriesSection,
+    );
+  }
+
   const renderExecution = (exec) => {
     if (!exec) return null;
     const sec = ((exec.elapsedMs || 0) / 1000).toFixed(1);
@@ -1634,8 +3459,9 @@ function SciPlotPage({ t, remote }) {
       h('div', { className: 'sp-actions' },
         h('button', { className: 'sp-btn sp-btn-primary', onClick: onPickFile, disabled: busy !== '' }, busy === 'parse' ? t('parsing') : t('importFile')),
         h('button', { className: 'sp-btn', onClick: onNewTable, disabled: busy !== '' }, t('newTable')),
+        datasets.length > 0 ? h('span', { className: 'sp-tag' }, datasets.length + ' 数据源') : null,
       ),
-      h('input', { ref: fileRef, type: 'file', accept: FILE_ACCEPT, style: { display: 'none' }, onChange: onFilePicked }),
+      h('input', { ref: fileRef, type: 'file', accept: FILE_ACCEPT, multiple: true, style: { display: 'none' }, onChange: onFilePicked }),
     ),
     h('div', { className: 'sp-scroll' },
       showEnvWarn ? h('div', { className: 'sp-warnbox', role: 'status' },
@@ -1648,6 +3474,11 @@ function SciPlotPage({ t, remote }) {
           ),
         ),
         envInstalling ? h('div', { className: 'sp-muted' }, envSetup.message || t('envInstallNote')) : null,
+        envInstalling && envSetup.probes && envSetup.probes.length ? h('div', { className: 'sp-muted', 'data-env-probes': '1' },
+          t('envProbeLabel') + envSetup.probes.map((p, i) => p.label + (p.ok
+            ? ' ' + p.ms + ' ms' + (i === 0 ? t('envProbeFastest') : '')
+            : ' ' + t('envProbeFail'))).join(' · '),
+        ) : null,
         envFailed && envSetup.error ? h('div', { className: 'sp-error-text' }, envSetup.error) : null,
         envFailed && envSetup.attempts && envSetup.attempts.length ? h('ul', { className: 'sp-setup-list' },
           envSetup.attempts.map((a, i) => h('li', { key: i }, a.source + (a.ok ? '：成功' : '：失败' + (a.detail ? '（' + a.detail + '）' : '')))),
@@ -1684,6 +3515,27 @@ function SciPlotPage({ t, remote }) {
               t('rowsCols', { rows: data.rows.length, cols: data.columns.length }) + (metaBits ? ' · ' + metaBits : ''),
             ),
           ),
+          datasets.length > 1 || data ? h('div', { className: 'sp-source-bar', 'data-source-list': '1' },
+            datasets.map((ds) => h('div', { key: ds.id, className: 'sp-source-chip' + (ds.id === activeId ? ' is-active' : '') },
+              h('button', {
+                type: 'button', className: 'sp-source-pick', title: ds.name,
+                onClick: () => activateDataset(ds.id),
+              }, ds.name),
+              h('button', {
+                type: 'button', className: 'sp-source-x', title: t('composeRemoveDataset'), 'aria-label': t('composeRemoveDataset'),
+                onClick: () => { if (datasets.length > 1) onRemoveDataset(ds.id); },
+                disabled: datasets.length <= 1,
+              }, '×'),
+            )),
+          ) : null,
+          h('div', { className: 'sp-source-rename' },
+            h('span', { className: 'sp-muted' }, t('composeRenameHint')),
+            h('input', {
+              className: 'sp-text-input sp-source-name-input', type: 'text', maxLength: 80,
+              value: data.name || '', 'data-dataset-name': data.id,
+              onChange: (e) => onRenameDataset(data.id, e.target.value),
+            }),
+          ),
           data.source === 'table'
             ? h(EditableTable, { data, types, t, onCell, onRename })
             : h(ReadOnlyTable, { data, t }),
@@ -1692,18 +3544,25 @@ function SciPlotPage({ t, remote }) {
             h('button', { className: 'sp-btn', onClick: onAddCol }, t('addCol')),
           ) : h('div', { className: 'sp-muted' }, t('fileHint')),
         ),
-        selectionUi,
+        tab !== 'compose' ? selectionUi : null,
         h('div', { className: 'sp-tabs', role: 'tablist' },
           h('button', {
             type: 'button', role: 'tab', className: 'sp-tab' + (tab === 'auto' ? ' is-active' : ''),
             'aria-selected': tab === 'auto', 'data-tab': 'auto', onClick: () => setTab('auto'),
           }, t('tabAuto')),
           h('button', {
+            type: 'button', role: 'tab', className: 'sp-tab' + (tab === 'compose' ? ' is-active' : ''),
+            'aria-selected': tab === 'compose', 'data-tab': 'compose', onClick: () => setTab('compose'),
+          }, t('tabCompose')),
+          h('button', {
             type: 'button', role: 'tab', className: 'sp-tab' + (tab === 'sandbox' ? ' is-active' : ''),
             'aria-selected': tab === 'sandbox', 'data-tab': 'sandbox', onClick: () => setTab('sandbox'),
           }, t('tabSandbox')),
         ),
-        tab === 'auto' ? h(React.Fragment, null,
+        tab === 'compose' ? h(ComposerTab, {
+          t, datasets, busy, error, setError,
+          onPickFile, onNewTable, onRenameDataset, onRemoveDataset,
+        }) : tab === 'auto' ? h(React.Fragment, null,
           h('section', { className: 'sp-card' },
             h('div', { className: 'sp-card-title' }, t('chooseChart')),
             h('div', { className: 'sp-chart-grid' },
@@ -1718,6 +3577,7 @@ function SciPlotPage({ t, remote }) {
             h('div', { className: 'sp-chart-desc' }, t('desc' + chartType[0].toUpperCase() + chartType.slice(1))),
             h('div', { className: 'sp-card-title', style: { fontSize: 13 } }, t('mapping')),
             mappingUi,
+            customUi,
             h('div', { className: 'sp-run-row' },
               h('button', { className: 'sp-btn sp-btn-primary sp-btn-run', onClick: onRender, disabled: busy !== '' },
                 busy === 'render' ? t('plotting') : t('plot')),
@@ -1754,6 +3614,45 @@ function SciPlotPage({ t, remote }) {
             h('div', { className: 'sp-imgnote' }, 'PNG 300 dpi · SVG 矢量 · PDF 矢量'),
           ) : null,
         ) : sandboxCard,
+      ),
+      h('div', { className: 'sp-cleanup', 'data-cleanup': '1' },
+        h('div', { className: 'sp-cleanup-head' },
+          h('div', null,
+            h('strong', null, t('cleanupTitle')),
+            ' · ',
+            h('span', { className: 'sp-muted' }, t('cleanupNote')),
+          ),
+          !cleanOpen ? h('button', {
+            type: 'button',
+            className: 'sp-btn',
+            'data-cleanup-start': '1',
+            disabled: cleanBusy || envInstalling || busy !== '',
+            onClick: () => { setCleanMsg(''); setCleanOpen(true); },
+          }, cleanBusy ? t('cleanupBusy') : t('cleanupBtn')) : null,
+        ),
+        env && env.dataDir ? h('div', { className: 'sp-cleanup-path', 'data-cleanup-path': '1' }, env.dataDir) : null,
+        cleanOpen ? h('div', { 'data-cleanup-confirm': '1' },
+          h('div', { style: { marginBottom: 6 } }, envInstalling
+            ? t('cleanupRunning')
+            : t('cleanupConfirmNote')),
+          h('div', { className: 'sp-cleanup-actions' },
+            h('button', {
+              type: 'button',
+              className: 'sp-btn sp-btn-primary',
+              'data-cleanup-confirm-btn': '1',
+              disabled: cleanBusy || envInstalling || busy !== '',
+              onClick: () => { void doCleanup(); },
+            }, cleanBusy ? t('cleanupBusy') : t('cleanupConfirm')),
+            h('button', {
+              type: 'button',
+              className: 'sp-btn',
+              disabled: cleanBusy,
+              onClick: () => setCleanOpen(false),
+            }, t('cleanupCancel')),
+            cleanBusy ? h('span', { className: 'sp-spinner', 'aria-hidden': true }) : null,
+          ),
+        ) : null,
+        cleanMsg ? h('div', { className: 'sp-muted', 'data-cleanup-msg': '1' }, cleanMsg) : null,
       ),
     ),
     dragActive ? h('div', {

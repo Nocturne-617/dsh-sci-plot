@@ -14,10 +14,10 @@
  */
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const execFileAsync = promisify(execFile)
@@ -37,6 +37,17 @@ const MIRROR_ATTEMPTS = [
   { label: '阿里云', index: 'https://mirrors.aliyun.com/pypi/simple/' },
   { label: '中科大 USTC', index: 'https://pypi.mirrors.ustc.edu.cn/simple' },
 ]
+
+const MIRROR_PROBE_TIMEOUT_MS = 3000
+const MIRROR_PROBE_MAX_BYTES = 64 * 1024
+const MIRROR_PROBE_PACKAGE = 'matplotlib'
+
+/** 默认源的索引地址（遵循 PIP_INDEX_URL，未设置时用官方 PyPI） */
+function defaultIndexUrl() {
+  const raw = process.env.PIP_INDEX_URL
+  if (raw && /^https?:\/\//i.test(raw.trim())) return raw.trim()
+  return 'https://pypi.org/simple/'
+}
 
 export function dshHome() {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
@@ -155,7 +166,66 @@ function cleanEnv(extra = {}) {
 }
 
 export function pythonEnv(extra = {}) {
-  return cleanEnv(extra)
+  return cleanEnv({
+    // 让 matplotlib 字体缓存等写到插件自己的数据目录，避免在用户主目录留下 .matplotlib
+    MPLCONFIGDIR: join(dataRoot(), 'cache', 'mplconfig'),
+    ...extra,
+  })
+}
+
+/** 递归统计目录占用字节数；不存在或失败返回 0 */
+async function dirBytes(dir) {
+  let total = 0
+  let entries
+  try { entries = await readdir(dir, { withFileTypes: true }) } catch { return 0 }
+  for (const ent of entries) {
+    const p = join(dir, ent.name)
+    try {
+      if (ent.isDirectory()) total += await dirBytes(p)
+      else {
+        const st = await stat(p)
+        total += st.size || 0
+      }
+    } catch { /* 忽略无法读取的条目 */ }
+  }
+  return total
+}
+
+/**
+ * 卸载插件前清理：删除插件在 <DSH_HOME>/sci-plot 下创建的全部内容
+ * （独立虚拟环境 venv、pip/uv 缓存、uv 下载的 Python、matplotlib 配置缓存、临时文件、渲染输出与沙箱目录）。
+ * 不会改动 DSH 内置运行时、系统 Python 或其他插件/用户数据。
+ */
+export async function cleanupEnvironment() {
+  if (setupPromise || setup.state === 'installing') {
+    const error = new Error('绘图环境正在准备中，请等待安装结束后再清理，或关闭 DSH 后手动删除数据目录')
+    error.code = 'setup_running'
+    throw error
+  }
+  const root = resolve(dataRoot())
+  const expected = resolve(dshHome(), 'sci-plot')
+  if (root !== expected || basename(root) !== 'sci-plot' || root === resolve(dshHome())) {
+    const error = new Error('拒绝清理：目标路径不是插件的专用数据目录')
+    error.code = 'unsafe_path'
+    throw error
+  }
+  const existed = existsSync(root)
+  const freedBytes = existed ? await dirBytes(root) : 0
+  if (existed) {
+    await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 })
+  }
+  if (existsSync(root)) {
+    const error = new Error('数据目录未能完全删除，可能有绘图进程仍在使用其中的文件，请关闭相关进程后重试')
+    error.code = 'cleanup_failed'
+    throw error
+  }
+  resolved = null
+  lastProbeAttempts = []
+  Object.assign(setup, {
+    state: 'idle', stage: '', message: '', error: '', attempts: [], probes: [], logTail: '',
+    python: '', startedAt: 0, finishedAt: 0,
+  })
+  return { removed: existed, freedBytes, path: root }
 }
 
 const PROBE_CODE = [
@@ -342,6 +412,7 @@ const setup = {
   message: '',
   error: '',
   attempts: [],
+  probes: [],
   logTail: '',
   python: '',
   startedAt: 0,
@@ -350,7 +421,11 @@ const setup = {
 let setupPromise = null
 
 export function getSetupState() {
-  return { ...setup, attempts: setup.attempts.slice() }
+  return {
+    ...setup,
+    attempts: setup.attempts.slice(),
+    probes: setup.probes.map((p) => ({ ...p })),
+  }
 }
 
 function setSetup(patch) {
@@ -405,14 +480,111 @@ async function ensureVenv(base, uv) {
   }
 }
 
-/** 安装 requirements.txt；按 默认源 → TUNA → 阿里云 → USTC 依次重试 */
+/**
+ * 测试单个镜像速度：请求 <index>/matplotlib/ 的 PEP 503 页面，最多读取 64 KB 后主动断开，
+ * 记录从发起到读完（或超时）的耗时。3 秒超时，避免慢源拖住整体流程。
+ */
+export async function probeMirror(attempt, { timeoutMs = MIRROR_PROBE_TIMEOUT_MS, fetchImpl = globalThis.fetch } = {}) {
+  const started = performance.now()
+  if (typeof fetchImpl !== 'function') return { ok: false, ms: 0, error: 'fetch 不可用' }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let firstByteAt = 0
+  let bytes = 0
+  try {
+    const base = (attempt.index || defaultIndexUrl()).trim().replace(/\/+$/, '')
+    const url = base + '/' + MIRROR_PROBE_PACKAGE + '/'
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        accept: 'text/html,application/vnd.pypi.simple.v1+json;q=0.9',
+        'cache-control': 'no-cache',
+      },
+    })
+    if (!res.ok) {
+      try { await res.body?.cancel?.() } catch { /* ignore */ }
+      return { ok: false, ms: Math.round(performance.now() - started), error: 'HTTP ' + res.status }
+    }
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader()
+      try {
+        while (bytes < MIRROR_PROBE_MAX_BYTES) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (!firstByteAt) firstByteAt = performance.now()
+          if (value) bytes += value.byteLength || 0
+        }
+      } finally {
+        try { await reader.cancel() } catch { /* ignore */ }
+      }
+    }
+    if (controller.signal.aborted) return { ok: false, ms: Math.round(performance.now() - started), error: '超时' }
+    const elapsed = performance.now() - started
+    return {
+      ok: true,
+      ms: Math.max(1, Math.round(elapsed)),
+      ttfbMs: Math.round((firstByteAt || performance.now()) - started),
+      bytes,
+      kbps: Math.round(bytes / Math.max(elapsed, 1)),
+    }
+  } catch (error) {
+    const aborted = controller.signal.aborted
+    return {
+      ok: false,
+      ms: Math.round(performance.now() - started),
+      error: aborted ? '超时' : (error && error.message ? String(error.message) : '连接失败'),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 并行测速所有镜像并按速度排序（最快的在前）；不可用/超时的排在后面，保持原有顺序。
+ * 若全部测速失败（例如 Node fetch 不走系统代理），仍按原有顺序返回，后续安装会逐个回退。
+ * 返回 [{ attempt, probe: { ok, ms, ttfbMs?, bytes?, kbps?, error? } }]
+ */
+export async function rankMirrors(attempts = MIRROR_ATTEMPTS, opts = {}) {
+  const probeOptions = { ...opts, fetchImpl: opts.fetchImpl || globalThis.fetch }
+  const probes = await Promise.all(attempts.map(async (attempt) => ({
+    attempt,
+    probe: await probeMirror(attempt, probeOptions),
+  })))
+  return probes
+    .map((item, original) => ({ item, original }))
+    .sort((a, b) => {
+      const sa = a.item.probe.ok ? a.item.probe.ms : Number.POSITIVE_INFINITY
+      const sb = b.item.probe.ok ? b.item.probe.ms : Number.POSITIVE_INFINITY
+      if (sa !== sb) return sa - sb
+      return a.original - b.original
+    })
+    .map((entry) => entry.item)
+}
+
+/** 安装 requirements.txt：先并行测速各源，从最快的源开始安装，失败时按速度顺序回退 */
 async function installRequirements({ base, uv, vPy }) {
   const env = pipEnv()
   const attempts = []
-  setSetup({ attempts: [] })
+  setSetup({ attempts: [], probes: [], stage: 'probe', message: '正在测试各下载源速度…' })
+
+  const ranked = await rankMirrors()
+  const probes = ranked.map((item) => ({
+    label: item.attempt.label,
+    ok: item.probe.ok,
+    ms: item.probe.ok ? item.probe.ms : (item.probe.ms || 0),
+    kbps: item.probe.ok ? (item.probe.kbps || 0) : 0,
+    error: item.probe.ok ? '' : (item.probe.error || '不可用'),
+  }))
+  setSetup({ probes })
+
   let lastErr = ''
-  for (const attempt of MIRROR_ATTEMPTS) {
-    setSetup({ stage: 'install', message: '正在安装绘图依赖（' + attempt.label + '）…' })
+  for (const { attempt, probe } of ranked) {
+    setSetup({
+      stage: 'install',
+      message: '正在安装绘图依赖（' + attempt.label + (probe.ok ? '，测速 ' + probe.ms + ' ms' : '') + '）…',
+    })
     let cmd
     let args
     if (!base && uv) {
@@ -446,7 +618,7 @@ async function installRequirements({ base, uv, vPy }) {
 async function doSetup() {
   setSetup({
     state: 'installing', stage: 'detect', message: '正在查找可用的 Python 基础环境…',
-    error: '', attempts: [], logTail: '', python: '', startedAt: Date.now(), finishedAt: 0,
+    error: '', attempts: [], probes: [], logTail: '', python: '', startedAt: Date.now(), finishedAt: 0,
   })
   await mkdir(join(dataRoot(), 'cache', 'pip'), { recursive: true })
   await mkdir(join(dataRoot(), 'tmp'), { recursive: true })
@@ -509,6 +681,7 @@ export async function waitForSetup() {
 }
 
 export async function envStatus({ force = false } = {}) {
+  const dataDir = dataRoot()
   // 安装进行中：快速返回进度，避免每次轮询都 spawn 探测进程
   if (!force && setup.state === 'installing') {
     return {
@@ -518,6 +691,7 @@ export async function envStatus({ force = false } = {}) {
       attempts: lastProbeAttempts,
       hint: venvSetupHint(),
       setup: getSetupState(),
+      dataDir,
     }
   }
   const result = await resolvePython({ force })
@@ -531,6 +705,7 @@ export async function envStatus({ force = false } = {}) {
       version: result.version,
       packages: REQUIRED_PACKAGES,
       setup: setupInfo,
+      dataDir,
     }
   }
   return {
@@ -540,6 +715,7 @@ export async function envStatus({ force = false } = {}) {
     attempts: result.attempts,
     hint: result.hint,
     setup: setupInfo,
+    dataDir,
   }
 }
 
@@ -574,7 +750,7 @@ function runWorker(py, payload, timeoutMs) {
     try {
       child = spawn(py.cmd, [...py.args, workerPath], {
         cwd: pluginRoot,
-        env: cleanEnv(),
+        env: pythonEnv(),
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       })
@@ -659,6 +835,14 @@ function fileToDataUrl(path, mime) {
  * 失败返回 { ok:false, errorCode, message }。
  */
 export async function runRender(payload) {
+  return runWorkerFigure(payload, { includeChartType: true })
+}
+
+export async function runCompose(payload) {
+  return runWorkerFigure(payload, { includeChartType: false })
+}
+
+async function runWorkerFigure(payload, options = {}) {
   const py = await resolvePython()
   if (!py.ok) {
     return { ok: false, errorCode: 'no_python_env', message: py.hint + '\n\n提示：打开「科研绘图」面板会自动安装绘图环境，或在面板中点击「安装绘图环境」。' }
@@ -709,16 +893,17 @@ export async function runRender(payload) {
       fileToDataUrl(join(usedDir, 'figure.pdf'), 'application/pdf'),
     ])
     await pruneOutputs(outRoot)
-    return {
+    const out = {
       ok: true,
       id: usedId,
-      chartType: payload.chartType,
       warnings: Array.isArray(result.warnings) ? result.warnings : [],
       notes: Array.isArray(result.notes) ? result.notes : [],
       stats: await normalizeStats(result.stats, usedDir),
       elapsedMs: Date.now() - started,
       files: { png, svg, pdf },
     }
+    if (options.includeChartType) out.chartType = payload.chartType
+    return out
   } catch (error) {
     await rm(usedDir, { recursive: true, force: true }).catch(() => {})
     return { ok: false, errorCode: 'render_failed', message: '读取绘图产物失败：' + (error instanceof Error ? error.message : String(error)) }

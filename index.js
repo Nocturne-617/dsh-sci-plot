@@ -9,7 +9,7 @@
  *   POST /api/sci-plot/sandbox/chat  模型脚本绘图（沙箱）：模型写 matplotlib/seaborn 脚本并由沙箱执行
  */
 import { parseDataFile, PlotError, MAX_FILE_BYTES, MAX_ROWS, MAX_COLS } from './parse.js'
-import { envStatus, runRender, startSetup } from './python.js'
+import { cleanupEnvironment, envStatus, runCompose, runRender, startSetup } from './python.js'
 import { sanitizeSelection, sliceTable, sanitizeSequence } from './selection.js'
 import { handleModelPlot } from './model_plot.js'
 
@@ -20,12 +20,102 @@ export const ENV_PATH = '/api/sci-plot/env'
 export const SETUP_PATH = '/api/sci-plot/setup'
 export const PARSE_PATH = '/api/sci-plot/parse'
 export const RENDER_PATH = '/api/sci-plot/render'
+export const COMPOSE_PATH = '/api/sci-plot/compose'
 export const SANDBOX_PATH = '/api/sci-plot/sandbox/chat'
+export const CLEANUP_PATH = '/api/sci-plot/cleanup'
 
 export const CHART_TYPES = ['line', 'scatter', 'bar', 'area', 'box', 'violin', 'hist', 'heatmap']
 
 const MAX_CELLS = 2000000
 const MAX_Y_COLUMNS = 20
+const TITLE_POSITIONS = ['center', 'left', 'right']
+const LEGEND_POSITIONS = [
+  'auto', 'none',
+  'upper right', 'upper left', 'lower right', 'lower left',
+  'center right', 'center left', 'upper center', 'lower center', 'center',
+]
+const MARKER_CHOICES = ['auto', 'none', 'o', 's', '^', 'D', 'v', '*', 'P', 'X', 'h', 'p']
+const LINE_STYLE_CHOICES = ['solid', 'dashed', 'dotted', 'dashdot']
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+
+function cleanCustomText(value, limit = 80) {
+  if (typeof value !== 'string') return ''
+  return value.trim().slice(0, limit)
+}
+
+function cleanHexColor(value) {
+  if (typeof value !== 'string') return ''
+  const s = value.trim()
+  return HEX_COLOR_RE.test(s) ? s.toLowerCase() : ''
+}
+
+function cleanOptionalNumber(value, min, max) {
+  if (value === null || value === undefined || value === '') return null
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n)) return null
+  return Math.round(Math.min(max, Math.max(min, n)) * 1000) / 1000
+}
+
+function sanitizeSeriesConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const out = {}
+  const label = cleanCustomText(raw.label)
+  if (label) out.label = label
+  const color = cleanHexColor(raw.color)
+  if (color) out.color = color
+  if (LINE_STYLE_CHOICES.includes(raw.lineStyle)) out.lineStyle = raw.lineStyle
+  if (MARKER_CHOICES.includes(raw.marker)) out.marker = raw.marker
+  const lineWidth = cleanOptionalNumber(raw.lineWidth, 0.5, 6)
+  if (lineWidth !== null) out.lineWidth = lineWidth
+  const markerSize = cleanOptionalNumber(raw.markerSize, 1.5, 18)
+  if (markerSize !== null) out.markerSize = markerSize
+  const alpha = cleanOptionalNumber(raw.alpha, 0.05, 1)
+  if (alpha !== null) out.alpha = alpha
+  const fillAlpha = cleanOptionalNumber(raw.fillAlpha, 0.05, 0.8)
+  if (fillAlpha !== null) out.fillAlpha = fillAlpha
+  const edgeColor = cleanHexColor(raw.edgeColor)
+  if (edgeColor) out.edgeColor = edgeColor
+  const edgeWidth = cleanOptionalNumber(raw.edgeWidth, 0, 4)
+  if (edgeWidth !== null) out.edgeWidth = edgeWidth
+  return Object.keys(out).length ? out : null
+}
+
+function sanitizeCustom(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  let titlePosition = cleanCustomText(src.titlePosition, 16).toLowerCase()
+  if (!TITLE_POSITIONS.includes(titlePosition)) titlePosition = 'center'
+  let legendPosition = cleanCustomText(src.legendPosition, 24).toLowerCase()
+  if (!LEGEND_POSITIONS.includes(legendPosition)) legendPosition = 'auto'
+  const marker = cleanCustomText(src.marker, 8)
+  const seriesNames = {}
+  if (src.seriesNames && typeof src.seriesNames === 'object' && !Array.isArray(src.seriesNames)) {
+    for (const [key, value] of Object.entries(src.seriesNames).slice(0, 100)) {
+      const k = cleanCustomText(key, 200)
+      const v = cleanCustomText(value, 80)
+      if (k && v) seriesNames[k] = v
+    }
+  }
+  const series = {}
+  if (src.series && typeof src.series === 'object' && !Array.isArray(src.series)) {
+    for (const [key, value] of Object.entries(src.series).slice(0, 100)) {
+      const k = cleanCustomText(key, 200)
+      const cfg = sanitizeSeriesConfig(value)
+      if (!k || !cfg) continue
+      series[k] = cfg
+      if (cfg.label) seriesNames[k] = cfg.label
+    }
+  }
+  return {
+    xLabel: cleanCustomText(src.xLabel),
+    yLabel: cleanCustomText(src.yLabel),
+    title: cleanCustomText(src.title),
+    titlePosition,
+    legendPosition,
+    marker: MARKER_CHOICES.includes(marker) ? marker : 'auto',
+    seriesNames,
+    series,
+  }
+}
 
 export function apply(ctx) {
   const routes = [
@@ -33,7 +123,9 @@ export function apply(ctx) {
     [SETUP_PATH, ['POST'], 'buffered', (req) => handleSetup(req)],
     [PARSE_PATH, ['POST'], 'buffered', (req) => handleParse(req)],
     [RENDER_PATH, ['POST'], 'buffered', (req) => handleRender(req)],
+    [COMPOSE_PATH, ['POST'], 'buffered', (req) => handleCompose(req)],
     [SANDBOX_PATH, ['POST'], 'buffered', (req) => handleSandboxChat(ctx, req)],
+    [CLEANUP_PATH, ['POST'], 'buffered', (req) => handleCleanup(req)],
   ]
   for (const [path, methods, requestBody, fetch] of routes) {
     ctx.effect(
@@ -67,6 +159,21 @@ async function handleSetup(request) {
     return jsonResponse({ ok: true, alreadyReady: false, started: started.started, setup: started.setup })
   } catch (error) {
     return jsonResponse({ ok: false, error: 'setup_failed', message: errorMessage(error) }, 500)
+  }
+}
+
+async function handleCleanup(request) {
+  try {
+    const body = await request.json().catch(() => null)
+    if (!body || body.confirm !== true) {
+      return jsonResponse({ ok: false, error: 'confirm_required', message: '清理会删除插件创建的 Python 环境与运行数据，请确认后再操作' }, 400)
+    }
+    const result = await cleanupEnvironment()
+    return jsonResponse({ ok: true, ...result })
+  } catch (error) {
+    const code = error && error.code ? String(error.code) : 'cleanup_failed'
+    const status = code === 'setup_running' ? 409 : (code === 'unsafe_path' ? 400 : 500)
+    return jsonResponse({ ok: false, error: code, message: errorMessage(error) }, status)
   }
 }
 
@@ -188,6 +295,7 @@ async function handleRender(request) {
         colStart: selection.colStart, colEnd: selection.colEnd,
       },
       sequence: { x: sequence.x, y: sequence.y },
+      custom: sanitizeCustom(body.custom),
     }
     const result = await runRender(payload)
     if (!result.ok) {
@@ -197,6 +305,191 @@ async function handleRender(request) {
     return jsonResponse(result)
   } catch (error) {
     return jsonResponse({ ok: false, error: 'render_failed', message: errorMessage(error) }, 500)
+  }
+}
+
+const MAX_FIGURE_DATASETS = 20
+const MAX_FIGURE_PANELS = 12
+const MAX_PANEL_LAYERS = 8
+const MAX_FIGURE_CELLS = 4000000
+const STANDALONE_CHARTS = ['box', 'violin', 'hist', 'heatmap']
+const SHARED_LEGEND_POSITIONS = ['bottom', 'top', 'right']
+
+function cleanFigureNumber(value, fallback, min, max) {
+  if (value === null || value === undefined || value === '') return fallback
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, n))
+}
+
+function sanitizeFigureLayout(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const rows = Math.round(cleanFigureNumber(src.rows, 1, 1, 4))
+  const cols = Math.round(cleanFigureNumber(src.cols, 1, 1, 4))
+  let left = cleanFigureNumber(src.left, 0.10, 0.01, 0.85)
+  let right = cleanFigureNumber(src.right, 0.97, 0.15, 0.99)
+  let bottom = cleanFigureNumber(src.bottom, 0.12, 0.01, 0.85)
+  let top = cleanFigureNumber(src.top, 0.92, 0.15, 0.99)
+  if (right - left < 0.08) right = Math.min(0.99, left + 0.08)
+  if (top - bottom < 0.08) top = Math.min(0.99, bottom + 0.08)
+  return {
+    rows, cols,
+    wspace: cleanFigureNumber(src.wspace, 0.28, 0, 1.5),
+    hspace: cleanFigureNumber(src.hspace, 0.32, 0, 1.5),
+    left, right, bottom, top,
+    width: cleanFigureNumber(src.width, 0, 0, 40),
+    height: cleanFigureNumber(src.height, 0, 0, 40),
+    unit: String(src.unit || '').toLowerCase() === 'cm' ? 'cm' : 'in',
+  }
+}
+
+function sanitizeFigureDatasets(raw) {
+  if (!Array.isArray(raw) || !raw.length) throw new PlotError('invalid_data', '请至少保留一个数据源')
+  if (raw.length > MAX_FIGURE_DATASETS) throw new PlotError('invalid_data', `数据源过多（最多 ${MAX_FIGURE_DATASETS} 个）`)
+  const datasets = []
+  const byId = new Map()
+  let totalCells = 0
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i]
+    if (!item || typeof item !== 'object') continue
+    const grid = sanitizeGrid(item)
+    const id = cleanCustomText(item.id, 64) || ('ds' + (i + 1))
+    if (byId.has(id)) continue
+    const name = cleanCustomText(item.name, 80) || ('数据源 ' + (i + 1))
+    totalCells += grid.rows.length * grid.columns.length
+    if (totalCells > MAX_FIGURE_CELLS) throw new PlotError('invalid_data', '所有数据源合计单元格数超过上限')
+    const dataset = { id, name, columns: grid.columns, rows: grid.rows }
+    datasets.push(dataset)
+    byId.set(id, dataset)
+  }
+  if (!datasets.length) throw new PlotError('invalid_data', '请至少提供一个有效数据源')
+  return byId
+}
+
+function sanitizeComposeLayer(raw, datasetsById) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new PlotError('invalid_data', '图层配置无效')
+  const datasetId = cleanCustomText(raw.datasetId, 64)
+  const dataset = datasetsById.get(datasetId)
+  if (!dataset) throw new PlotError('invalid_data', '图层引用了不存在的数据源')
+  const chartType = String(raw.chartType || '').trim().toLowerCase()
+  if (!CHART_TYPES.includes(chartType)) throw new PlotError('invalid_chart', '不支持的图型：' + chartType)
+  const selection = sanitizeSelection(raw.selection, dataset.rows.length, dataset.columns.length)
+  const sequence = sanitizeSequence(raw.sequence, chartType, selection.orientation)
+  const sliced = sliceTable(dataset.columns, dataset.rows, selection)
+  const scopedSet = new Set(sliced.columns)
+  let xColumn = typeof raw.xColumn === 'string' && raw.xColumn.trim() ? raw.xColumn.trim() : null
+  if (xColumn && !scopedSet.has(xColumn)) xColumn = null
+  let yColumns = Array.isArray(raw.yColumns)
+    ? raw.yColumns.map((y) => String(y)).filter((y) => scopedSet.has(y))
+    : []
+  yColumns = [...new Set(yColumns)]
+  if (yColumns.length > MAX_Y_COLUMNS) throw new PlotError('invalid_data', `子图中单个图层最多绘制 ${MAX_Y_COLUMNS} 个数值列`)
+  const rowsMode = selection.orientation === 'rows'
+  if (chartType === 'heatmap') {
+    xColumn = null
+    yColumns = []
+  } else if (rowsMode) {
+    xColumn = null
+    yColumns = []
+  } else {
+    if (sequence.y) yColumns = []
+    if (chartType === 'hist') xColumn = null
+    else if (chartType !== 'box' && chartType !== 'violin') {
+      if (sequence.x) xColumn = null
+    }
+    if (!sequence.y && yColumns.length === 0) {
+      throw new PlotError('invalid_data', '请为图层至少选择一个数值列')
+    }
+  }
+  return {
+    chartType,
+    datasetId,
+    datasetName: dataset.name,
+    columns: sliced.columns,
+    rows: sliced.rows,
+    xColumn,
+    yColumns,
+    orientation: selection.orientation,
+    selection: {
+      orientation: selection.orientation,
+      rowStart: selection.rowStart, rowEnd: selection.rowEnd,
+      colStart: selection.colStart, colEnd: selection.colEnd,
+    },
+    sequence: { x: sequence.x, y: sequence.y },
+    custom: sanitizeCustom(raw.custom),
+    axis: raw.axis === 'right' && !STANDALONE_CHARTS.includes(chartType) ? 'right' : 'left',
+  }
+}
+
+async function handleCompose(request) {
+  try {
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object') return jsonResponse({ ok: false, error: 'invalid_json', message: '请求体必须是 JSON' }, 400)
+    let datasetsById
+    let layout
+    let panelsRaw
+    try {
+      datasetsById = sanitizeFigureDatasets(body.datasets)
+      layout = sanitizeFigureLayout(body.layout)
+      if (!Array.isArray(body.panels) || !body.panels.length) throw new PlotError('invalid_data', '请至少配置一个子图')
+      if (body.panels.length > MAX_FIGURE_PANELS) throw new PlotError('invalid_data', `子图数量过多（最多 ${MAX_FIGURE_PANELS} 个）`)
+      panelsRaw = body.panels
+    } catch (error) {
+      if (error instanceof PlotError) return jsonResponse({ ok: false, error: error.code, message: error.message }, 400)
+      throw error
+    }
+    const panels = []
+    for (let pi = 0; pi < panelsRaw.length; pi++) {
+      const raw = panelsRaw[pi]
+      if (!raw || typeof raw !== 'object') throw new PlotError('invalid_data', '子图配置无效')
+      const row = Math.round(cleanFigureNumber(raw.row, 0, 0, layout.rows - 1))
+      const col = Math.round(cleanFigureNumber(raw.col, 0, 0, layout.cols - 1))
+      const rowSpan = Math.round(cleanFigureNumber(raw.rowSpan, 1, 1, layout.rows - row))
+      const colSpan = Math.round(cleanFigureNumber(raw.colSpan, 1, 1, layout.cols - col))
+      if (!Array.isArray(raw.layers) || !raw.layers.length) throw new PlotError('invalid_data', `子图 ${pi + 1} 至少需要一个图层`)
+      if (raw.layers.length > MAX_PANEL_LAYERS) throw new PlotError('invalid_data', `子图 ${pi + 1} 图层过多（最多 ${MAX_PANEL_LAYERS} 个）`)
+      const layers = raw.layers.map((l) => sanitizeComposeLayer(l, datasetsById))
+      const hasStandalone = layers.some((l) => STANDALONE_CHARTS.includes(l.chartType))
+      if (hasStandalone && layers.length > 1) {
+        throw new PlotError('invalid_data', `子图 ${pi + 1}：箱线图/小提琴图/直方图/热力图不能与其他图层叠加，请单独作为子图`)
+      }
+      let titlePosition = cleanCustomText(raw.titlePosition, 16).toLowerCase()
+      if (!TITLE_POSITIONS.includes(titlePosition)) titlePosition = 'center'
+      let legendPosition = cleanCustomText(raw.legendPosition, 24).toLowerCase()
+      if (!LEGEND_POSITIONS.includes(legendPosition)) legendPosition = 'auto'
+      panels.push({
+        id: cleanCustomText(raw.id, 64) || ('p' + (pi + 1)),
+        row, col, rowSpan, colSpan,
+        title: cleanCustomText(raw.title, 120),
+        titlePosition,
+        xLabel: cleanCustomText(raw.xLabel, 80),
+        yLabelLeft: cleanCustomText(raw.yLabelLeft, 80),
+        yLabelRight: cleanCustomText(raw.yLabelRight, 80),
+        legendPosition,
+        layers,
+      })
+    }
+    let sharedLegendPosition = String(body.sharedLegendPosition || 'bottom').toLowerCase()
+    if (!SHARED_LEGEND_POSITIONS.includes(sharedLegendPosition)) sharedLegendPosition = 'bottom'
+    const dpi = Math.round(cleanFigureNumber(body.dpi, 300, 72, 1200))
+    const payload = {
+      mode: 'compose',
+      layout,
+      dpi,
+      sharedLegend: body.sharedLegend === true,
+      sharedLegendPosition,
+      panelLabels: body.panelLabels === true,
+      panels,
+    }
+    const result = await runCompose(payload)
+    if (!result.ok) {
+      const status = result.errorCode === 'no_python_env' ? 503 : result.errorCode === 'invalid_request' ? 400 : 422
+      return jsonResponse({ ok: false, error: result.errorCode || 'render_failed', message: result.message || '绘图失败' }, status)
+    }
+    return jsonResponse(result)
+  } catch (error) {
+    if (error instanceof PlotError) return jsonResponse({ ok: false, error: error.code, message: error.message }, 400)
+    return jsonResponse({ ok: false, error: 'compose_failed', message: errorMessage(error) }, 500)
   }
 }
 
