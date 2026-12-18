@@ -12,8 +12,8 @@
 
 | 页签 | 使用的数据 | 全局选区卡 | 适用场景 |
 |---|---|---|---|
-| 自动成图（默认） | 当前激活数据源 | 显示并共用 | 单张图快速生成；8 种图型、全局标注 + 逐系列样式 |
-| 整图编排 | 数据源库中任意多个数据源（按图层选择） | 隐藏（每个图层独立选区） | 多数据源叠加、多子图网格与跨行跨列、左右双 Y 轴、共享图例、子图编号、画布尺寸/间距/边距/DPI |
+| 自动成图（默认） | 当前激活数据源 | 显示并共用 | 单张图快速生成；8 种图型、全局标注 + 逐系列样式 + 高级设置（字号/网格/轴范围/柱状误差棒）、导出文件名、绘图方案 |
+| 整图编排 | 数据源库中任意多个数据源（按图层选择） | 隐藏（每个图层独立选区） | 多数据源叠加、多子图网格与跨行跨列、左右双 Y 轴、共享图例、子图编号、画布尺寸/间距/边距/DPI、整图字号/网格/宽高比、子图坐标范围、导出文件名、绘图方案 |
 | 模型脚本绘图（沙箱） | 当前激活数据源 + 全局选区 | 显示并共用 | 选择模型与思考档位，临时对话让模型编写并执行 matplotlib/seaborn 脚本 |
 
 整图编排的操作顺序固定为：数据源库准备数据 → 「整图画布」设置网格/画布/间距/边距/DPI/共享图例/编号 → 「子图列表」增删与切换子图并设置位置、跨度、标题、轴名、子图图例 → 「数据图层」为当前子图增删图层并设置数据源、图型、左右轴、选区、数列、映射与系列样式 → 点击「生成整图」。图表细节与限制见本文件其余章节。
@@ -346,15 +346,24 @@
 - 版本号仅在正式上传 GitHub/发版时统一变更；本地功能改动记录在本文件与 `README.md` 的「变更记录」中。
 - **卸载不会自动删除运行环境**：`dsh plugin remove` 只移除插件包与配置层，不执行插件代码；`~/.dsh/sci-plot` 需在卸载前通过面板「清理运行环境」或手动删除。若在面板之外曾手动用系统 Python/uv 执行过命令，产生的全局缓存不归插件管理。
 
-## 变更记录（未发布，version 仍为 0.1.0）
+## 变更记录（1.0.0）
 
-- **可用性优化（2026-12-18，version 仍为 0.1.0）**：
+- **颜色 HEX 输入（1.0.0）**：
+  - `src/helpers.js` 新增 `normalizeHexInput(raw)`（补 `#`、3 位简写展开为 6 位、校验 `#RRGGBB` 并转小写，空串返回 `''`，非法返回 `null`）与 `HexColorInput` 组件（输入时草稿态、合法即回调 `onChange`，清空回调 `null` 恢复自动，失焦规整/回退，非法时 `aria-invalid=true` + `.is-invalid`）。
+  - `StyleColorField` 的 HEX 文本框改用 `HexColorInput`（保留色板/取色器/恢复自动）；`src/composer-tab.js` 引入 `HexColorInput`，为整图图层的「颜色」与「边框色」在原生取色器旁增加 HEX 输入框；`src/styles.js` 增加 `.sp-color-hex.is-invalid` 红框样式。
+  - `README.md` 补充使用说明与变更记录；验证：`npm run build`、`node --check`。
+- **修复与文档同步（1.0.0）**：
+  - `src/helpers.js` 新增 `trimmedFloat`（保留有限小数），`buildAdvancedCustomPayload` 的字号/轴范围/误差棒端帽与线宽改用 `trimmedFloat`；`trimmedNum` 保持取整供行列/选区等离散字段使用。`src/composer-tab.js` 引入 `trimmedFloat`，整图 `layout.fontSize` 与子图 `xMin/xMax/yMinLeft/yMaxLeft/yMinRight/yMaxRight` 改为保留小数（此前会被 `trimmedNum` 截断）。
+  - `client.js` 重新构建（151 KB；构建前产物与 src 不一致，构建后与源码一致）。
+  - `README.md` 使用说明补全第十二轮功能：自动成图/整图高级设置、子图坐标范围及覆盖优先级、导出文件名、绘图方案、整图列宽比/行高比与多数据源图例前缀规则，FAQ 增至 15 条；`docs/DETAIL.md` 同步。
+  - 验证：`node --check`（src/helpers.js、src/composer-tab.js、src/client.js、index.js、client.js）、`npm run build`、`py_compile plot_worker.py` 通过；Worker 冒烟测试通过：折线（字号 11.5/网格/0.5–2.5 小数轴范围）、柱状（SD 误差棒端帽 3.2/线宽 1.15/#123456）、整图 1×2（`widthRatios:[2,1]`、`heightRatios:[1]`、整图字号 10.5、子图小数轴范围、150 dpi → 1200×600 像素）。测试产物位于工作区 `tmp/newver-test/`。
+- **可用性优化（2026-12-18，1.0.0）**：
   - 客户端 `src/client.js`：重写 `defaultMapping`（`looksLikeTimeOrIndexName` / `isMonotonicNumeric`）；新增 `isBlankEmptyTable` + `ingestFileDataset`（空白表替换）；`envReady` 文案与 `data-env-ready` 提示；`npm run build` 更新 `client.js`。
   - 宿主 `index.js`：`sanitizeFigureLayout` 校验未知字段与必填 `rows`/`cols`，非法返回 400。
   - Worker `plot_worker.py`：`compress_warnings`；compose 计算 `multi_dataset`，`labelPrefix` 在 `multi_dataset or multi_layer` 时统一加 `数据源名 · `。
   - 文档：README / DETAIL 功能说明与本条变更记录同步；当时未做字体优先、多语言、拆分 client、大功能；其中拆分客户端、高级出图设置、导出文件名和方案保存已在随后的第十二轮补上。
 
-- **文档（未发布，version 仍为 0.1.0）**：完善 README「使用说明」：新增界面与页签总览表、数据导入/数据源管理、数据选区与生成数列规则、自动成图步骤、整图编排操作步骤与常用配置示例、沙箱步骤和 FAQ（11 个常见问题）；同步修正三页签描述、整图 DPI 与图片尺寸、自动补齐失败接口、多图层数据源名称仅作图例前缀、单数据源 200 万单元格上限等说明；`docs/DETAIL.md` 增加「界面与使用流程」章节。仅文档改动，无代码变更。
+- **文档（1.0.0）**：完善 README「使用说明」：新增界面与页签总览表、数据导入/数据源管理、数据选区与生成数列规则、自动成图步骤、整图编排操作步骤与常用配置示例、沙箱步骤和 FAQ（11 个常见问题）；同步修正三页签描述、整图 DPI 与图片尺寸、自动补齐失败接口、多图层数据源名称仅作图例前缀、单数据源 200 万单元格上限等说明；`docs/DETAIL.md` 增加「界面与使用流程」章节。仅文档改动，无代码变更。
 - **第九轮**：整图编排（多数据源、多图层叠加、多子图网格跨行跨列、双 Y 轴、布局/间距/画布尺寸、共享图例与子图编号、自定义导出 DPI）。
   - 数据模型升级为「数据源 Dataset → 图层 Layer → 子图 Panel → 整图 Figure」；`src/client.js` 将单一数据状态改为 `datasets[] + activeId`，多文件导入/拖入与新建空表格均追加数据源，新增数据源切换列表、重命名与移除；单图/沙箱仍使用当前激活数据源。
   - 宿主 `index.js`：`python.js` 抽出 `runWorkerFigure` 并新增 `runCompose`；`index.js` 新增 `COMPOSE_PATH='/api/sci-plot/compose'`、常量 `MAX_FIGURE_DATASETS=20`、`MAX_FIGURE_PANELS=12`、`MAX_PANEL_LAYERS=8`、`MAX_FIGURE_CELLS=4000000`、`STANDALONE_CHARTS='box/violin/hist/heatmap'`、`SHARED_LEGEND_POSITIONS`，新增 `cleanFigureNumber`、`sanitizeFigureLayout`、`sanitizeFigureDatasets`、`sanitizeComposeLayer`、`handleCompose`；逐层按选区裁剪后交给 Worker；独立图型与其他图层混用返回 400。
@@ -378,5 +387,5 @@
 
 ## 第十二轮（暂缓项落地）
 
-- 拆分客户端模块；高级出图设置、浏览器导出文件名、localStorage 绘图方案；文档对齐；版本保持 0.1.0。
+- 拆分客户端模块；高级出图设置、浏览器导出文件名、localStorage 绘图方案；文档对齐；版本统一为 1.0.0。
 - 验证：npm run build、node --check、venv py_compile、Worker 八图型与 compose 宽比、宿主 render/compose（非法 layout 仍 400）。

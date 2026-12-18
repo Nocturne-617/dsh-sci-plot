@@ -8,11 +8,11 @@ import {
 import {
   blankComposeState, blankComposePanel, blankComposeLayer, blankCustom, blankSequence, defaultSelection,
   clampPanelToGrid, layerMappingFor, composeSeriesKeys, buildComposeLayerPayload,
-  resolveSeriesStyle, StyleNumberInput, StyleColorField, StyleSelect, SeriesPreview,
+  resolveSeriesStyle, StyleNumberInput, StyleColorField, StyleSelect, SeriesPreview, HexColorInput,
   SequenceControls, ImageSizeBox, firstFreeCell,
   AdvancedSettingsFields, buildAdvancedCustomPayload,
   sanitizeExportBase, parseRatioList, loadSchemes, persistSchemes, SCHEME_MAX,
-  trimmedNum, columnTypesOf, defaultMapping, postJson,
+  trimmedNum, trimmedFloat, columnTypesOf, defaultMapping, postJson,
   cellText, effectiveSelection, isNumericText, SEQ_X_CHARTS,
 } from './helpers.js';
 
@@ -284,7 +284,7 @@ export function ComposerTab({ t, datasets, busy, error, setError, onPickFile, on
         unit: composer.layout.unit === 'cm' ? 'cm' : 'in',
         showGrid: !!composer.layout.showGrid,
       };
-      const fs = trimmedNum(composer.layout.fontSize);
+      const fs = trimmedFloat(composer.layout.fontSize);
       if (fs != null) layout.fontSize = Math.min(24, Math.max(6, fs));
       const wr = parseRatioList(composer.layout.widthRatios, colsN);
       const hr = parseRatioList(composer.layout.heightRatios, rowsN);
@@ -300,9 +300,9 @@ export function ComposerTab({ t, datasets, busy, error, setError, onPickFile, on
           legendPosition: p.legendPosition || 'auto',
           layers: p.layers.map((l, li) => buildComposeLayerPayload(l, datasets, pi, li, t)),
         };
-        const xMin = trimmedNum(p.xMin); const xMax = trimmedNum(p.xMax);
-        const yMinLeft = trimmedNum(p.yMinLeft); const yMaxLeft = trimmedNum(p.yMaxLeft);
-        const yMinRight = trimmedNum(p.yMinRight); const yMaxRight = trimmedNum(p.yMaxRight);
+        const xMin = trimmedFloat(p.xMin); const xMax = trimmedFloat(p.xMax);
+        const yMinLeft = trimmedFloat(p.yMinLeft); const yMaxLeft = trimmedFloat(p.yMaxLeft);
+        const yMinRight = trimmedFloat(p.yMinRight); const yMaxRight = trimmedFloat(p.yMaxRight);
         if (xMin != null) panel.xMin = xMin;
         if (xMax != null) panel.xMax = xMax;
         if (yMinLeft != null) panel.yMinLeft = yMinLeft;
@@ -640,6 +640,10 @@ export function ComposerTab({ t, datasets, busy, error, setError, onPickFile, on
                   h('span', null, t('composeColor')),
                   h('div', { className: 'sp-inline-color' },
                     h('input', { type: 'color', value: st.color, onChange: (e) => updateSeriesCfg(key, { color: e.target.value }) }),
+                    h(HexColorInput, {
+                      value: cfg.color || '', label: t('composeColor'), dataAttr: 'color',
+                      onChange: (v) => updateSeriesCfg(key, { color: v }),
+                    }),
                     h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: () => updateSeriesCfg(key, { color: null }) }, t('styleAuto')),
                   ),
                 ),
@@ -671,6 +675,10 @@ export function ComposerTab({ t, datasets, busy, error, setError, onPickFile, on
                   h('span', null, t('composeEdgeColor')),
                   h('div', { className: 'sp-inline-color' },
                     h('input', { type: 'color', value: cfg.edgeColor || '#ffffff', onChange: (e) => updateSeriesCfg(key, { edgeColor: e.target.value }) }),
+                    h(HexColorInput, {
+                      value: cfg.edgeColor || '', label: t('composeEdgeColor'), dataAttr: 'edge-color',
+                      onChange: (v) => updateSeriesCfg(key, { edgeColor: v }),
+                    }),
                     h('button', { type: 'button', className: 'sp-btn sp-btn-sm', onClick: () => updateSeriesCfg(key, { edgeColor: null }) }, t('styleAuto')),
                   ),
                 ) : null,

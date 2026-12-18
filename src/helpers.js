@@ -616,6 +616,49 @@ export function StyleNumberInput({ label, value, min, max, step, fallback, onCha
   );
 }
 
+export function normalizeHexInput(raw) {
+  let v = String(raw == null ? '' : raw).trim();
+  if (!v) return '';
+  if (v[0] !== '#') v = '#' + v;
+  if (/^#[0-9a-fA-F]{3}$/.test(v)) {
+    v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+  }
+  return HEX_COLOR_RE.test(v) ? v.toLowerCase() : null;
+}
+
+export function HexColorInput({ value, onChange, label, dataAttr }) {
+  const shown = typeof value === 'string' ? value.trim() : '';
+  const [draft, setDraft] = useState(shown);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setDraft(shown);
+  }, [shown, focused]);
+  const text = focused ? draft : shown;
+  const norm = normalizeHexInput(text);
+  const invalid = text.trim() !== '' && !norm;
+  return h('input', {
+    type: 'text', inputMode: 'text', autoComplete: 'off', spellCheck: false,
+    className: 'sp-text-input sp-color-hex' + (invalid ? ' is-invalid' : ''),
+    maxLength: 7, placeholder: '#RRGGBB', title: '#RRGGBB / #RGB / RRGGBB',
+    value: text, 'data-style': dataAttr, 'aria-label': label,
+    'aria-invalid': invalid ? 'true' : 'false',
+    onFocus: (e) => { setFocused(true); setDraft(shown); try { e.target.select(); } catch { /* ignore */ } },
+    onChange: (e) => {
+      const raw = e.target.value;
+      setDraft(raw);
+      const next = normalizeHexInput(raw);
+      if (next === '') onChange(null);
+      else if (next) onChange(next);
+    },
+    onBlur: () => {
+      const next = normalizeHexInput(draft);
+      setFocused(false);
+      if (next && next !== shown) onChange(next);
+      setDraft(next || shown || '');
+    },
+  });
+}
+
 export function StyleColorField({ t, label, value, fallback, onChange, dataAttr }) {
   const val = typeof value === 'string' ? value.trim() : '';
   const pickerVal = HEX_COLOR_RE.test(val) ? val : (HEX_COLOR_RE.test(fallback) ? fallback : '#0072B2');
@@ -634,15 +677,7 @@ export function StyleColorField({ t, label, value, fallback, onChange, dataAttr 
         'aria-label': t('seriesColor'),
         onChange: (e) => onChange(e.target.value.toLowerCase()),
       }),
-      h('input', {
-        type: 'text', className: 'sp-text-input sp-color-hex', maxLength: 7,
-        placeholder: t('seriesAutoColor'), value: val,
-        'data-style': dataAttr, 'aria-label': label,
-        onChange: (e) => {
-          const s = e.target.value.trim();
-          onChange(s === '' ? null : s);
-        },
-      }),
+      h(HexColorInput, { value: val, onChange, label, dataAttr }),
       h('button', {
         type: 'button', className: 'sp-btn sp-btn-xs', disabled: !val,
         onClick: () => onChange(null),
@@ -695,22 +730,30 @@ export function trimmedNum(v) {
   return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 
+// 保留小数（字号、坐标范围、误差棒端帽/线宽等高级设置使用）；行列等离散字段仍用 trimmedNum
+export function trimmedFloat(v) {
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function buildAdvancedCustomPayload(custom) {
   const out = {};
-  const fs = trimmedNum(custom.fontSize);
+  const fs = trimmedFloat(custom.fontSize);
   if (fs != null) out.fontSize = Math.min(24, Math.max(6, fs));
   if (custom.showGrid) out.showGrid = true;
-  const xMin = trimmedNum(custom.xMin);
-  const xMax = trimmedNum(custom.xMax);
-  const yMin = trimmedNum(custom.yMin);
-  const yMax = trimmedNum(custom.yMax);
+  const xMin = trimmedFloat(custom.xMin);
+  const xMax = trimmedFloat(custom.xMax);
+  const yMin = trimmedFloat(custom.yMin);
+  const yMax = trimmedFloat(custom.yMax);
   if (xMin != null) out.xMin = xMin;
   if (xMax != null) out.xMax = xMax;
   if (yMin != null) out.yMin = yMin;
   if (yMax != null) out.yMax = yMax;
   out.errorBarStyle = custom.errorBarStyle === 'none' ? 'none' : 'sd';
-  const cap = trimmedNum(custom.errorBarCapsize);
-  const lw = trimmedNum(custom.errorBarLineWidth);
+  const cap = trimmedFloat(custom.errorBarCapsize);
+  const lw = trimmedFloat(custom.errorBarLineWidth);
   if (cap != null) out.errorBarCapsize = Math.min(12, Math.max(0, cap));
   if (lw != null) out.errorBarLineWidth = Math.min(4, Math.max(0.4, lw));
   const col = String(custom.errorBarColor || '').trim();

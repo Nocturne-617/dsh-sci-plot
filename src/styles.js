@@ -92,6 +92,7 @@ export const PANEL_CSS = [
   '.sp-swatch.is-on{border-color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--dsw-alias-bg-layer-1) inset}',
   '.sp-color-picker{width:26px;height:24px;padding:0;border:1px solid var(--dsw-alias-border-l3);border-radius:6px;background:transparent;cursor:pointer}',
   '.sp-color-hex{min-width:0;width:82px;font-size:11.5px;padding:4px 6px}',
+  '.sp-color-hex.is-invalid{border-color:#dc2626}',
   '.sp-number-row{display:flex;gap:6px;align-items:center}',
   '.sp-range{flex:1;min-width:60px;max-width:120px;accent-color:#1D4E89;margin:0}',
   '.sp-num-sm{width:66px;min-width:0;padding:4px 6px;font-size:11.5px;text-align:center}',

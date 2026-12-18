@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-sci-plot",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Sidebar panel for scientific figure plotting: turn research data into publication-ready figures with reproducible settings.",
   "keywords": [
